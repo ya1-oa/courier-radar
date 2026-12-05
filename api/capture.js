@@ -3,11 +3,33 @@ import { inspectUberScreen, screenTransition } from '../lib-screen.js';
 import { buildDispatchModel, decideDispatchOffer, remainingBatteryMiles } from '../lib-dispatch.js';
 import { cors, requireToken, dbConfigured, insert, select, patch, bodyOf, zoneFor, zoneHintFromText } from './_shared.js';
 import { marketCellFor, normalizeVehicle, timeBlockForDate, DEFAULT_TIMEZONE } from '../lib-network.js';
+function quickDecision(body,parsed,rate,mode){
+ const raw=body.acceptanceRate;
+ const ar=typeof raw==='number'?raw:typeof raw==='string'&&/^\s*\d{1,3}(?:\.\d+)?\s*%?\s*$/.test(raw)?Number(raw.replace('%','')):NaN;
+ if(!Number.isFinite(ar)||ar<0||ar>100)return {error:'Send current acceptanceRate as a percentage from 0 to 100.'};
+ if(!(parsed.payout>0&&parsed.miles>0&&parsed.etaMinutes>0&&rate?.dollarsPerHour>0))return {error:'Unreadable offer; verify payout, distance and duration.'};
+ const counted=body.countsTowardAcceptanceRate!==false;
+ const floor=mode==='escape'?21.7:mode==='slow'?25.2:28;
+ const protect=counted&&ar<=61;
+ const threshold=counted&&ar<=64?Math.min(floor,20):floor;
+ const verdict=protect||rate.dollarsPerHour>=threshold?'TAKE':'SKIP';
+ return {verdict,action:verdict==='TAKE'?'TAKE':'DECLINE',acceptanceRate:ar,minimumAcceptanceRate:60,countsTowardAcceptanceRate:counted,worstCaseAfterDecline:counted?Math.max(0,ar-1):ar,protected:protect,floor:threshold,mode,reason:protect?'Acceptance-rate protection: decline could reach or fall below 60%. Take only if safe and feasible.':rate.dollarsPerHour>=threshold?'Offer meets effective hourly floor.':'Offer below effective hourly floor.',requiresManualSafetyCheck:true};
+}
 export default async function handler(req,res){
   cors(res); if(req.method==='OPTIONS')return res.status(204).end(); if(req.method!=='POST')return res.status(405).json({error:'POST only'});
   const driverId=requireToken(req,res); if(!driverId)return;
   const body=await bodyOf(req);
   const screen=inspectUberScreen(body.text||body.rawText||'');
+  // Shortcut-only decision mode: no database writes, geocoding or lifecycle.
+  if(body.decisionOnly===true || Object.hasOwn(body,'acceptanceRate')){
+    if(screen.kind!=='offer')return res.status(422).json({ok:false,error:'No readable offer',screen});
+    const parsed=screen.parsed;
+    const idle=Number(body.idleMinutes||0),mode=idle>=15?'escape':idle>=8?'slow':'normal';
+    const rate=effectiveOfferRate({...parsed,mode});
+    const decision=quickDecision(body,parsed,rate,mode);
+    if(decision.error)return res.status(400).json({ok:false,error:decision.error});
+    return res.status(200).json({ok:true,verdict:decision.verdict,action:decision.action,decision,acceptanceRate:decision.acceptanceRate,parsed,rate,persisted:false});
+  }
   if(screen.kind==='unknown')return res.status(422).json({ok:false,error:'No readable Uber offer or lifecycle state',screen});
   if(screen.kind==='lifecycle'){
     if(!dbConfigured())return res.status(503).json({error:'Database unavailable'});

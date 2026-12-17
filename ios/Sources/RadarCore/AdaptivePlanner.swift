@@ -179,7 +179,7 @@ public struct AdaptivePlanner {
         return expected+survival*originWait
     }
     public func evaluate(_ offer:RadarOffer,position:GeoPoint?)->CycleEvaluation {
-        let math=OfferPolicy.evaluate(offer,cruiseMph:policy.estimatedSpeedMPH,batteryMiles:policy.batteryMiles)
+        let math=OfferPolicy.evaluate(offer,cruiseMph:policy.estimatedSpeedMPH,batteryMiles:policy.batteryMiles,maxOfferMiles:policy.maxOfferMiles)
         // Market replacement value remains diagnostics. It NEVER overrides
         // the rider's payout per hour and per mile acceptance thresholds.
         let origin=position.flatMap{ $0.isValid ? economics(at:$0,live:true) : nil }

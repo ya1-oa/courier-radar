@@ -34,7 +34,7 @@ final class CashPlannerTests:XCTestCase {
     }
     func testBatteryReserveStopsUnsafeOffer() {
         let planner=CashPlanner(snapshot:data("Westwood",0.1),history:[],
-               policy:.init(calibrationDay:"2026-09-29",batteryMiles:4.5),now:date)
+               policy:.init(calibrationDay:"2026-09-29",batteryMiles:4.5,maxOfferMiles:3.5),now:date)
         XCTAssertEqual(planner.offerDecision(offer(20,3,25),position:westwood).kind,.check)
         XCTAssertEqual(planner.waitDecision(position:westwood).kind,.wait)
     }

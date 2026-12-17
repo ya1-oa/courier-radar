@@ -52,7 +52,7 @@ test('missing Uber time is CHECK rather than silently using a Radar estimate',()
  assert.equal(a.verdict,'CHECK');
 });
 test('battery reserve check stops an unsafe order even during calibration',()=>{
- const a=decideDispatchOffer({model:base(),offer:{payout:20,miles:6,eta_minutes:30,...westwood},position:westwood,now,batteryMiles:7,calibration:true});
+ const a=decideDispatchOffer({model:base(),offer:{payout:20,miles:6,eta_minutes:30,...westwood},position:westwood,now,batteryMiles:7,maxOfferMiles:8,calibration:true});
  assert.equal(a.verdict,'CHECK');
 });
 test('unknown battery and sparse nearby data never invent a move target',()=>{
@@ -87,4 +87,11 @@ test('accepted-trip range is deducted once and is anchored to latest rider updat
  const copy={...a,id:'b',captured_at:iso(now-29*60000)};
  assert.equal(remainingBatteryMiles(p,[a,copy]),16.4);
  assert.equal(remainingBatteryMiles({...p,batteryRecordedAt:iso(now-20*60000)},[a]),20);
+});
+
+test('2.5-mile hard offer distance cap rejects high-payout 3-mile orders',()=>{
+ const a=decideDispatchOffer({model:base(),offer:{payout:18,miles:3,eta_minutes:18,...westwood},position:westwood,now});
+ assert.equal(a.verdict,'SKIP');assert.equal(a.tier,'DISTANCE LIMIT');
+ const short=decideDispatchOffer({model:base(),offer:{payout:10,miles:2,eta_minutes:20,...westwood},position:westwood,now});
+ assert.equal(short.verdict,'TAKE');
 });

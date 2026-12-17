@@ -25,7 +25,8 @@ export default async function handler(req,res){
        const time=/^\d{2}:\d{2}$/.test(String(b.stopTime||''))?b.stopTime:'01:00';
        const battery=b.batteryMiles==null||b.batteryMiles===''?null:Number(b.batteryMiles);
        if(battery!==null&&(!Number.isFinite(battery)||battery<0||battery>100))return res.status(400).json({error:'Battery range must be 0–100 miles or empty'});
-       const policy={calibrationDay:date,stopTime:time,batteryMiles:battery,batteryRecordedAt:battery==null?null:new Date().toISOString()};
+       const maxOfferMiles=Math.max(0.5,Math.min(15,Number(b.maxOfferMiles)||2.5));
+        const policy={calibrationDay:date,stopTime:time,batteryMiles:battery,maxOfferMiles,batteryRecordedAt:battery==null?null:new Date().toISOString()};
        await upsert('driver_settings',{driver_id:driverId,dispatch_policy:policy,updated_at:new Date().toISOString()},'driver_id');
        return res.status(200).json({ok:true,policy});
       }

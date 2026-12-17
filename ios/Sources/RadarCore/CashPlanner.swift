@@ -20,7 +20,7 @@ public struct CashPlanner {
         // Identical policy to the PWA and capture API. Personal market observations
         // are used for WAIT/MOVE advice, not as excuses to accept poor orders.
         let math=OfferPolicy.evaluate(offer,cruiseMph:policy.estimatedSpeedMPH,
-                                      batteryMiles:policy.batteryMiles)
+                                      batteryMiles:policy.batteryMiles,maxOfferMiles:policy.maxOfferMiles)
         let zone=MarketZone.identify(position ?? offer.pickupPoint)
         return CashDecision(kind:math.action,reason:math.reason,modelConfidence:math.validInput ? 1 : 0,
                             zone:zone,afterDelivery:"Review actual wait-zone evidence after drop-off")

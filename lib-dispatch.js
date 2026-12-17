@@ -174,7 +174,7 @@ function destinations(model,offer,homeZone,block,eta,batteryMiles,lookahead){
  return {continuation:best,afterAction:action,destinationZone:destZone,returnMinutes:returnTravel};
 }
 export function decideDispatchOffer({model,offer,position,now=Date.now(),remainingMinutes=120,
- batteryMiles=null,dailyEarned=0,dailyTarget=200,calibration=false,cruiseMph=21,bufferPercent=10}={}){
+ batteryMiles=null,dailyEarned=0,dailyTarget=200,calibration=false,cruiseMph=21,bufferPercent=10,maxOfferMiles=2.5}={}){
  const nowMs=now instanceof Date?now.getTime():Number(now);
  const zone=dispatchZone(position?.lat,position?.lng)||zoneFrom(offer)||null;
  const block=dispatchBlock(nowMs),here=zoneEstimate(model,zone,block);
@@ -182,7 +182,7 @@ export function decideDispatchOffer({model,offer,position,now=Date.now(),remaini
  // or guessed future orders override the payout/time/mileage decision.
  const result=evaluateOffer({
   payout:offer?.payout,miles:offer?.miles,uberMinutes:offer?.eta_minutes,
-  bufferPercent,cruiseMph,batteryMiles,
+  bufferPercent,cruiseMph,batteryMiles,maxOfferMiles,
   offerKind:offer?.offer_kind||'single',isShop:Boolean(offer?.is_shop)
  });
  const horizon=clamp(val(remainingMinutes,120),10,720);

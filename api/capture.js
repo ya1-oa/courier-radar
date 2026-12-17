@@ -76,7 +76,7 @@ export default async function handler(req,res){
   stopMinutes=(stopParts[0]||0)*60+(stopParts[1]||0),
   workHorizon=Math.max(10,(stopMinutes>nowMinutes?stopMinutes:stopMinutes+1440)-nowMinutes),
   effectiveBattery=body.batteryMiles??remainingBatteryMiles(policy,dispatchRows?.[0]||[]),
-  decision=decideDispatchOffer({model:learned,offer:row,position:Number.isFinite(lat)&&Number.isFinite(lng)?{lat,lng}:null,now:Date.now(),remainingMinutes:Math.max(10,Math.min(180,Number(body.remainingMinutes)||workHorizon)),batteryMiles:effectiveBattery,dailyEarned:body.dailyEarned??null,dailyTarget:Number(body.dailyTarget)||200,cruiseMph:Number(settings.speed_high_mph)||21,bufferPercent:10,calibration:laDate===String(body.calibrationDay||policy.calibrationDay||'2026-09-29')}),
+  decision=decideDispatchOffer({model:learned,offer:row,position:Number.isFinite(lat)&&Number.isFinite(lng)?{lat,lng}:null,now:Date.now(),remainingMinutes:Math.max(10,Math.min(180,Number(body.remainingMinutes)||workHorizon)),batteryMiles:effectiveBattery,dailyEarned:body.dailyEarned??null,dailyTarget:Number(body.dailyTarget)||200,cruiseMph:Number(settings.speed_high_mph)||21,bufferPercent:10,maxOfferMiles:Number(policy.maxOfferMiles)||2.5,calibration:laDate===String(body.calibrationDay||policy.calibrationDay||'2026-09-29')}),
   verdict=decision.verdict;
   if(dbConfigured()&&saved?.[0]?.id){
    await insert('recommendation_logs',{

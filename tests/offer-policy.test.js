@@ -28,7 +28,7 @@ test('must provide all three Uber fields',()=>{
  ]) assert.equal(evaluateOffer(args).verdict,'CHECK');
 });
 test('the rider speed is only an ETA sanity check, not additional time',()=>{
- assert.equal(evaluateOffer({payout:10,miles:5,uberMinutes:8}).verdict,'CHECK');
+ assert.equal(evaluateOffer({payout:10,miles:5,uberMinutes:8,maxOfferMiles:8}).verdict,'CHECK');
  const a=evaluateOffer({payout:13,miles:3,uberMinutes:20,cruiseMph:20,maxOfferMiles:3.5});
  assert.equal(a.adjustedMinutes,22);
 });

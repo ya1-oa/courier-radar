@@ -93,7 +93,8 @@ enum RadarTab:Hashable {case live,history,stats,settings}
     func policyNow() -> DriverPolicy {
         DriverPolicy(dailyGoal:prefs.goal,calibrationDay:prefs.activeCalibrationDay,
                      stopTime:prefs.stopTime,batteryMiles:inferredBatteryMiles,
-                     lastBatteryUpdate:prefs.batteryUpdatedAt,estimatedSpeedMPH:prefs.speedMPH)
+                     lastBatteryUpdate:prefs.batteryUpdatedAt,estimatedSpeedMPH:prefs.speedMPH,
+                     maxOfferMiles:prefs.maxOfferMiles)
     }
     func engine() -> CashPlanner {
         CashPlanner(snapshot:stats?.dispatchModel ?? DispatchSnapshot(),
@@ -415,7 +416,7 @@ enum RadarTab:Hashable {case live,history,stats,settings}
         do {
             let api=try endpoint()
             var body:[String:Any]=["calibrationDay":prefs.activeCalibrationDay,
-              "stopTime":prefs.stopTime]
+              "stopTime":prefs.stopTime,"maxOfferMiles":prefs.maxOfferMiles]
             if let battery=inferredBatteryMiles {body["batteryMiles"]=battery}
             else {body["batteryMiles"]=NSNull()}
             let _:PolicyPayload=try await api.post("/api/settings?resource=dispatch",json:body)

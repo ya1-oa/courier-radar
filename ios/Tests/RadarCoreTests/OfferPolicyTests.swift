@@ -6,7 +6,7 @@ final class OfferPolicyTests:XCTestCase {
         RadarOffer(payout:pay,miles:miles,etaMinutes:minutes)
     }
     func testThreeInputsUseTenPercentBufferAndBothThresholds(){
-        let a=OfferPolicy.evaluate(offer())
+        let a=OfferPolicy.evaluate(offer(),maxOfferMiles:3.5)
         XCTAssertEqual(a.action,.take)
         XCTAssertEqual(a.tier,"STRONG ACCEPT")
         XCTAssertEqual(a.adjustedMinutes,22,accuracy:0.001)
@@ -21,7 +21,7 @@ final class OfferPolicyTests:XCTestCase {
         XCTAssertEqual(OfferPolicy.evaluate(offer(8,4,35)).action,.skip)
     }
     func testTwentyFourDollarHourlyButPoorMileageRequiresReview(){
-        XCTAssertEqual(OfferPolicy.evaluate(offer(10,7,23),cruiseMph:22).action,.check)
+        XCTAssertEqual(OfferPolicy.evaluate(offer(10,7,23),cruiseMph:22,maxOfferMiles:8).action,.check)
     }
     func testMissingUberETAIsNotReplacedWithRadarEstimate(){
         var o=offer()
@@ -30,8 +30,12 @@ final class OfferPolicyTests:XCTestCase {
         XCTAssertEqual(OfferPolicy.evaluate(o).action,.check)
     }
     func testBatteryAndSpeedSafeguards(){
-        XCTAssertEqual(OfferPolicy.evaluate(offer(),batteryMiles:4).action,.check)
-        XCTAssertEqual(OfferPolicy.evaluate(offer(15,6,8)).action,.check)
+        XCTAssertEqual(OfferPolicy.evaluate(offer(),batteryMiles:4,maxOfferMiles:3.5).action,.check)
+        XCTAssertEqual(OfferPolicy.evaluate(offer(15,6,8),maxOfferMiles:8).action,.check)
+    }
+    func testStrictTwoPointFiveMileLimitOverridesHighPayout(){
+        XCTAssertEqual(OfferPolicy.evaluate(offer(15,3,16)).action,.skip)
+        XCTAssertEqual(OfferPolicy.evaluate(offer(15,2.5,16)).action,.take)
     }
     func testShopAndAddOnAreChecks(){
         var shop=offer()

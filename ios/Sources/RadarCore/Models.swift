@@ -214,11 +214,12 @@ public struct DriverPolicy: Codable, Sendable {
     public var batteryMiles:Double?
     public var lastBatteryUpdate:Date?
     public var estimatedSpeedMPH:Double
+    public var maxOfferMiles:Double
     public init(dailyGoal:Double=270,calibrationDay:String="2026-09-29",stopTime:String="01:00",
-                batteryMiles:Double?=nil,lastBatteryUpdate:Date?=nil,estimatedSpeedMPH:Double=11) {
+                batteryMiles:Double?=nil,lastBatteryUpdate:Date?=nil,estimatedSpeedMPH:Double=21,maxOfferMiles:Double=2.5) {
         self.dailyGoal=dailyGoal;self.calibrationDay=calibrationDay;self.stopTime=stopTime
         self.batteryMiles=batteryMiles;self.lastBatteryUpdate=lastBatteryUpdate
-        self.estimatedSpeedMPH=estimatedSpeedMPH
+        self.estimatedSpeedMPH=estimatedSpeedMPH;self.maxOfferMiles=maxOfferMiles
     }
     public func isCalibration(at date:Date) -> Bool { WorkClock.workday(at:date)==calibrationDay }
 }

@@ -27,7 +27,7 @@ test('screen lifecycle remains an inferred observation; unseen offers are not us
  const cap=source('api/capture.js'),stats=source('api/stats.js');
  assert.match(cap,/inspectUberScreen/);
  assert.match(cap,/screenTransition/);
- assert.match(cap,/event:'expired'/);
- assert.match(cap,/event:'inferred_delivery'/);
+ assert.match(cap,/event:'passed'/);
+ assert.match(cap,/event:stage/);
  assert.match(stats,/o\.state!=='rejected'/);
 });

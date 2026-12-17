@@ -1,6 +1,6 @@
 import { cors, requireToken, dbConfigured, select, upsert, insert, patch, bodyOf } from './_shared.js';
 
-const defaults={vehicle:'ebike',target_dph:35,speed_low_mph:12,speed_mid_mph:16,speed_high_mph:20,active_speed_level:'high',service_overhead_minutes:4.5,acceptance_rate_current:null,acceptance_rate_floor:30};
+const defaults={vehicle:'ebike',target_dph:35,speed_low_mph:12,speed_mid_mph:16,speed_high_mph:21,active_speed_level:'high',service_overhead_minutes:4.5,acceptance_rate_current:null,acceptance_rate_floor:30};
 
 function clean(body={}){
   const vehicle=['ebike','bike','car'].includes(body.vehicle)?body.vehicle:'ebike';
@@ -25,7 +25,8 @@ export default async function handler(req,res){
        const time=/^\d{2}:\d{2}$/.test(String(b.stopTime||''))?b.stopTime:'01:00';
        const battery=b.batteryMiles==null||b.batteryMiles===''?null:Number(b.batteryMiles);
        if(battery!==null&&(!Number.isFinite(battery)||battery<0||battery>100))return res.status(400).json({error:'Battery range must be 0–100 miles or empty'});
-       const policy={calibrationDay:date,stopTime:time,batteryMiles:battery,batteryRecordedAt:battery==null?null:new Date().toISOString()};
+       const maxOfferMiles=Math.max(0.5,Math.min(15,Number(b.maxOfferMiles)||2.5));
+        const policy={calibrationDay:date,stopTime:time,batteryMiles:battery,maxOfferMiles,batteryRecordedAt:battery==null?null:new Date().toISOString()};
        await upsert('driver_settings',{driver_id:driverId,dispatch_policy:policy,updated_at:new Date().toISOString()},'driver_id');
        return res.status(200).json({ok:true,policy});
       }

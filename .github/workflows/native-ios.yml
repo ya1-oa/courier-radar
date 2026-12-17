@@ -6,6 +6,10 @@ on:
     paths:
       - "ios/**"
       - ".github/workflows/native-ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/native-ios.yml"
 jobs:
   native-build:
     runs-on: macos-latest

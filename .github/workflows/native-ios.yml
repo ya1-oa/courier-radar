@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-  pull_request:
     paths:
       - "ios/**"
       - ".github/workflows/native-ios.yml"
+  pull_request:
     paths:
       - "ios/**"
       - ".github/workflows/native-ios.yml"

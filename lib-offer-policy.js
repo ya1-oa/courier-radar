@@ -1,7 +1,7 @@
 // Rider-owned payout checker. No Uber dispatch or supply/queue claims.
 export const OFFER_POLICY=Object.freeze({
  bufferPercent:10, hourlyFloor:24, strongHourly:28, borderlineHourly:20,
- mileageFloor:1.50, cruiseMph:21, batteryReserveMiles:2
+ mileageFloor:1.50, cruiseMph:21, maxOfferMiles:2.5, batteryReserveMiles:2
 });
 const present=x=>x!==null&&x!==undefined&&x!==''&&Number.isFinite(Number(x));
 const round=(n,d=2)=>Number(n.toFixed(d));
@@ -11,7 +11,7 @@ const round=(n,d=2)=>Number(n.toFixed(d));
  */
 export function evaluateOffer({payout,miles,uberMinutes,
  bufferPercent=OFFER_POLICY.bufferPercent,cruiseMph=OFFER_POLICY.cruiseMph,
- batteryMiles=null,offerKind='single',isShop=false}={}){
+ batteryMiles=null,maxOfferMiles=OFFER_POLICY.maxOfferMiles,offerKind='single',isShop=false}={}){
  const base={version:'offer-v1',mode:'PAYOUT_ETA_MILES',
   hourlyFloor:OFFER_POLICY.hourlyFloor,mileageFloor:OFFER_POLICY.mileageFloor};
  const check=(reason,fields={})=>({...base,...fields,verdict:'CHECK',tier:'CHECK',reason});
@@ -27,7 +27,12 @@ export function evaluateOffer({payout,miles,uberMinutes,
   adjustedMinutes:round(time,1),hourlyGross:round(hourly),
   dollarsPerMile:round(perMile),cruiseMph:speed,
   minimumCruisingMinutes:round(cruisingMinutes,1),
-  minimumPayout:round(Math.max(OFFER_POLICY.hourlyFloor*time/60,OFFER_POLICY.mileageFloor*distance))};
+  minimumPayout:round(Math.max(OFFER_POLICY.hourlyFloor*time/60,OFFER_POLICY.mileageFloor*distance)),maxOfferMiles:Number(maxOfferMiles)};
+ // A hard limit on the *total road miles on the offer*, not Uber's straight-line dropoff radius.
+ // This is a Radar recommendation only; it cannot stop Uber sending the request.
+ if(present(maxOfferMiles)&&Number(maxOfferMiles)>0&&distance>Number(maxOfferMiles)+0.001)
+  return {...base,...fields,verdict:'SKIP',tier:'DISTANCE LIMIT',
+   reason:'SKIP: '+distance.toFixed(1)+' total offer miles exceeds your '+Number(maxOfferMiles).toFixed(1)+'-mile Radar cap. No override for payout or acceptance rate.'};
  if(present(batteryMiles)&&distance+OFFER_POLICY.batteryReserveMiles>Number(batteryMiles))
   return check('Check range: offer distance plus 2-mile safety reserve exceeds confirmed remaining miles.',fields);
  if(eta+0.5<cruisingMinutes)

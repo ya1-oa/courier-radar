@@ -44,7 +44,7 @@
 <section class="page-title"><div class="eyebrow">PLAN</div><h2>Make the day deliberate.</h2><p>Targets and rider assumptions stay out of your way while you're working.</p></section>
 <section class="card offer-math-checker">
  <div class="section-head"><div><div class="eyebrow">RIDER'S RULE</div><h2>Quick offer checker</h2></div><span class="badge">10% BUFFER</span></div>
- <p class="hint">Only three Uber values: payout, total miles, and Uber's estimated minutes. No extra pickup or dropoff penalty.</p>
+ <p class="hint">Only three Uber values: payout, total miles, and Uber's estimated minutes. Enforces your configured total-mile cap. No extra pickup or dropoff penalty.</p>
  <div class="settings-pair">
  <div class="field compact"><label for="manualPay">Payout ($)</label><input id="manualPay" type="number" inputmode="decimal" min="0" step=".01" value="13"></div>
  <div class="field compact"><label for="manualMiles">Miles</label><input id="manualMiles" type="number" inputmode="decimal" min="0" step=".1" value="3"></div></div>
@@ -62,7 +62,8 @@
 <section class="card"><div class="section-head"><div><div class="eyebrow">WEEK-LONG AUTO POLICY</div><h2>Cash-first dispatch</h2></div></div><p class="hint" id="dispatchModelHealth">Learning real Uber offers while available.</p>
 <div class="settings-pair"><div class="field compact"><label>Take-all calibration day</label><input id="calibrationDay" type="date" value="2026-09-29"><small>Only this day uses feasible-order calibration. Following days use evidence-backed decisions.</small></div>
 <div class="field compact"><label>Planned stop time</label><input id="radarStopTime" type="time" value="01:00"><small>Cash model uses this as its working horizon.</small></div></div>
-<div class="field compact"><label>E-bike estimated miles remaining (optional)</label><input id="batteryMilesLeft" inputmode="decimal" type="number" min="0" max="100" step=".5" placeholder="Enter actual remaining range"><small>Unknown means Radar cannot promise battery-safe routes. Update after charging.</small></div>
+<div class="field compact"><label>Maximum Uber offer distance (total road miles)</label><input id="maxOfferMiles" inputmode="decimal" type="number" min="0.5" max="15" step=".5" value="2.5"><small>Radar hard cap: 3-mile offers are marked SKIP. Separate from Uber's straight-line Dropoff distance preference.</small></div>
+ <div class="field compact"><label>E-bike estimated miles remaining (optional)</label><input id="batteryMilesLeft" inputmode="decimal" type="number" min="0" max="100" step=".5" placeholder="Enter actual remaining range"><small>Unknown means Radar cannot promise battery-safe routes. Update after charging.</small></div>
 <button id="saveDispatchSettings" class="ghost full">Save dispatch settings</button><p class="hint" id="dispatchPrefsStatus">Calibration will automatically end after its date.</p></section>
 <section class="card capture-setup"><div class="section-head"><div><div class="eyebrow">CAPTURE AUTOMATION</div><h2>One tap from Uber</h2></div></div>
 <p class="hint">iPhone Back Tap → screenshot → local text extraction → Radar. Offer capture and recognizable lifecycle screens use the same endpoint. No Uber credentials or network interception.</p>

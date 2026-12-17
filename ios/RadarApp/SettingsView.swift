@@ -47,6 +47,11 @@ struct SettingsView:View {
                 RadarCard{
                     VStack(alignment:.leading,spacing:12){
                         Text("Daily cash policy").font(.system(size:17,weight:.bold))
+                        Stepper("Max Uber offer: \\(String(format:"%.1f",prefs.maxOfferMiles)) total miles",
+                            value:$prefs.maxOfferMiles,in:0.5...15,step:0.5)
+                            .font(.system(size:12))
+                        Text("Radar hard cap applies to the total Uber road miles. Independent of Uber's straight-line Dropoff distance limit.")
+                            .font(.system(size:11)).foregroundStyle(RadarStyle.subtle)
                         Stepper("Planned working hours: \(String(format:"%.1f",prefs.plannedWorkHours))",
                             value:$prefs.plannedWorkHours,in:2...13,step:0.5)
                             .font(.system(size:12))
@@ -59,7 +64,7 @@ struct SettingsView:View {
                             TextField("From Uber",value:$prefs.acceptancePercent,format:.number)
                                 .keyboardType(.decimalPad).radarInput().frame(width:90)
                         }
-                        Text("Target 60% · review at 56% · floor 50%. Enter the current Uber percentage; exact rolling skip budget is not inferred.")
+                        Text("Your Uber Eats Pro Hub shows the actual tier requirement. A 60% acceptance rate does not justify unprofitable long deliveries.")
                             .font(.system(size:11)).foregroundStyle(RadarStyle.subtle)
                         HStack{
                             VStack(alignment:.leading,spacing:3){
@@ -79,7 +84,7 @@ struct SettingsView:View {
                             .font(.system(size:13,weight:.medium))
                         Toggle("Take-all calibration mode",isOn:$prefs.calibrationEnabled)
                             .font(.system(size:13))
-                        Text("Off by default. Turn on only for a deliberate data-collection day. Normal mode maximizes estimated end-of-shift cash, not hourly pay.")
+                        Text("Calibration gathers observations only; it never overrides the mileage cap or minimum offer economics.")
                             .font(.system(size:11)).foregroundStyle(RadarStyle.subtle)
                         RadarActionButton(title:"SAVE POLICY",systemImage:"checkmark",highlighted:true) {
                             prefs.calibrationDay=formattedDay(trainingDate)

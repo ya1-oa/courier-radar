@@ -5,7 +5,7 @@ import { evaluateOffer } from './lib-offer-policy.js';
 const $=id=>document.getElementById(id),TOKEN_KEY='radar_token',PROFILE_KEY='radar_profile',SHIFT_KEY='radar_shift',ONBOARD_KEY='radar_onboard_v1',GOALS_KEY='radar_goals_v1';
 let offers=[],statsData=null,clusters=[],position=null,startPlan=null,startPlanAt=0,selectedZone=null,lastLoggedRecommendation='',scanInFlight=false,scanCompleteTimer=null,network={personal:[],market:[],networkCoverage:'learning'},heartbeat=null,onboardStep=0,riderSettings={target_dph:35,speed_low_mph:12,speed_mid_mph:16,speed_high_mph:21,active_speed_level:'high',service_overhead_minutes:4.5,vehicle:'ebike',acceptance_rate_current:69,acceptance_rate_floor:30};
 const RADAR_PREFS='radar_week_policy_v1';
-const policyPrefs=()=>{try{return {calibrationDay:'2026-09-29',stopTime:'01:00',batteryMiles:null,...JSON.parse(localStorage.getItem(RADAR_PREFS)||'{}')}}catch{return {calibrationDay:'2026-09-29',stopTime:'01:00',batteryMiles:null}}};
+const policyPrefs=()=>{try{return {calibrationDay:'2026-09-29',stopTime:'01:00',batteryMiles:null,maxOfferMiles:2.5,...JSON.parse(localStorage.getItem(RADAR_PREFS)||'{}')}}catch{return {calibrationDay:'2026-09-29',stopTime:'01:00',batteryMiles:null}}};
 const savePolicyPrefs=v=>localStorage.setItem(RADAR_PREFS,JSON.stringify({...policyPrefs(),...v}));
 const laDay=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const trainingDay=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()-4*3600000))===policyPrefs().calibrationDay;
@@ -38,7 +38,7 @@ function offerEconomics(o){const gross=effectiveDph(o),miles=Number(o?.miles)||0
 function replacementEconomics(){const now=new Date(),block=blockFor(now),base=signalOffers().filter(o=>Number(o.payout)>0&&Number(o.eta_minutes)>0),cell=signalOffers()[0]?.market_cell||signalOffers()[0]?.dropoff_market_cell||null,near=o=>position&&Number.isFinite(Number(o.lat))&&Number.isFinite(Number(o.lng))?geoMiles(position.lat,position.lng,Number(o.lat),Number(o.lng))<=1.25:false,sameBlock=o=>String(o.time_block||'').toUpperCase()===block,sameCell=o=>cell&&(o.market_cell===cell||o.dropoff_market_cell===cell);let sample=base.filter(o=>minsSince(o.captured_at)<=14*24*60&&(sameCell(o)||near(o))&&sameBlock(o));let scope='LOCAL + TIME';if(sample.length<4){sample=base.filter(o=>minsSince(o.captured_at)<=7*24*60&&(sameCell(o)||near(o)));scope='LOCAL'}if(sample.length<4){sample=recent(180).filter(o=>Number(o.payout)>0&&Number(o.eta_minutes)>0);scope='RECENT'}sample=sample.sort((a,b)=>new Date(b.captured_at)-new Date(a.captured_at)).slice(0,40);const gaps=sample.slice(0,-1).map((o,i)=>Math.abs(new Date(o.captured_at)-new Date(sample[i+1].captured_at))/60000).filter(x=>x>.15&&x<45),planWait=Number(zoneChoice()?.expectedWaitMinutes||startPlan?.expectedWaitMinutes||startPlan?.recommendedLocal?.expectedWaitMinutes),wait=median(gaps)??(Number.isFinite(planWait)&&planWait>0?planWait:8),payout=median(sample.map(o=>Number(o.payout)))??7.5,eta=median(sample.map(o=>Number(o.eta_minutes)))??18,waitDph=payout/Math.max(1,wait+eta)*60,confidence=Math.min(1,sample.length/12);return{wait,payout,eta,waitDph,n:sample.length,scope,confidence,cell,block}}
 function decisionForOffer(o){
  const offerPosition=o?.lat!=null&&o?.lng!=null&&Number.isFinite(Number(o.lat))&&Number.isFinite(Number(o.lng))?{lat:Number(o.lat),lng:Number(o.lng)}:position;
- const d=decideDispatchOffer({model:model(),offer:o,position:offerPosition,remainingMinutes:workMinutesLeft(),batteryMiles:batteryRemaining(),dailyEarned:Number(statsData?.todayEarnings||0),dailyTarget:Number(goals().daily||200),calibration:trainingDay(),cruiseMph:Number(riderSettings.speed_high_mph)||21,bufferPercent:10});
+ const d=decideDispatchOffer({model:model(),offer:o,position:offerPosition,remainingMinutes:workMinutesLeft(),batteryMiles:batteryRemaining(),dailyEarned:Number(statsData?.todayEarnings||0),dailyTarget:Number(goals().daily||200),calibration:trainingDay(),cruiseMph:Number(riderSettings.speed_high_mph)||21,bufferPercent:10,maxOfferMiles:Number(policyPrefs().maxOfferMiles)||2.5});
  const why=d.reason+' Decision uses Uber payout, total offer miles, and Uber ETA (+10% buffer). '+(d.remainingToTarget!=null?money(d.remainingToTarget)+' remains toward the daily goal after this payout.':'');
  return {...d,rate:d.hourlyGross??null,cashFirst:true,cashReason:why,remaining:d.remainingToTarget,verdict:d.verdict,modelConfidence:d.confidence||0};
 }
@@ -162,7 +162,7 @@ if($('moveCard'))$('moveCard').classList.toggle('hidden',active||!s);if($('order
 function renderLiveGoals(){const g=goals(),block=blockFor(),dayEarned=Number(statsData?.todayEarnings??statsData?.shiftEarnings??0),blockEarned=Number(statsData?.blockEarnings??0),dayGoal=Number(g.daily||0),blockGoal=Number(g.blocks?.[block]||0);if($('dailyRemaining'))$('dailyRemaining').textContent=`${money(Math.max(0,dayGoal-dayEarned))} left`;if($('blockPace'))$('blockPace').textContent=blockGoal?`${Math.round(blockEarned/blockGoal*100)}%`:'Flex';if($('todayEarned'))$('todayEarned').textContent=money(dayEarned);if($('homeGoalRemaining'))$('homeGoalRemaining').textContent=money(Math.max(0,dayGoal-dayEarned));if($('activityRate'))$('activityRate').textContent=statsData?.todayPaidUtilization==null?'—':Math.round(100*Number(statsData.todayPaidUtilization))+'%';if($('dailyGoal'))$('dailyGoal').textContent=money(dayGoal);if($('dailyGoalBar'))$('dailyGoalBar').style.width=`${Math.min(100,dayGoal?dayEarned/dayGoal*100:0)}%`;if($('liveBlockName'))$('liveBlockName').textContent=block;if($('blockEarned'))$('blockEarned').textContent=money(blockEarned);if($('blockGoal'))$('blockGoal').textContent=money(blockGoal);if($('blockGoalBar'))$('blockGoalBar').style.width=`${Math.min(100,blockGoal?blockEarned/blockGoal*100:0)}%`;}
 function renderDispatchControls(){
  const p=policyPrefs(),health=$('dispatchModelHealth'),status=$('uberSyncStatus');
- for(const [id,value] of [['calibrationDay',p.calibrationDay],['radarStopTime',p.stopTime],['batteryMilesLeft',p.batteryMiles??'']]){const input=$(id);if(input&&document.activeElement!==input)input.value=value}
+ for(const [id,value] of [['calibrationDay',p.calibrationDay],['radarStopTime',p.stopTime],['batteryMilesLeft',p.batteryMiles??''],['maxOfferMiles',p.maxOfferMiles??2.5]]){const input=$(id);if(input&&document.activeElement!==input)input.value=value}
  const m=model();
  if(health)health.textContent=m?'Model v'+m.version+' · '+m.offersObservedAvailable+' distinct offers matched to '+Math.round(m.verifiedAvailableMinutes)+' GPS-verified zone minutes / '+Math.round(m.shiftAvailableMinutes||0)+' total observed shift minutes · '+m.completedWindows+' delivery windows · '+(trainingDay()?'CALIBRATION TODAY':'LIVE POLICY')+' · '+(batteryRemaining()==null?'battery estimate missing':'estimated '+batteryRemaining()+' miles left')+'.':'Waiting for GPS/exposure telemetry. Default policy: bank feasible orders.';
  if($('earningsSourceLabel'))$('earningsSourceLabel').textContent=statsData?.todayEarningsSource==='uber_manual_total'?'Uber daily total (manual)':statsData?.todayEarningsSource==='uber_csv'?'Uber CSV':'Radar captured only';
@@ -196,7 +196,9 @@ function nextOnboard(){if(onboardStep<onboardSteps.length-1){onboardStep++;rende
 if($('saveDispatchSettings'))$('saveDispatchSettings').onclick=async()=>{
  const value=$('batteryMilesLeft')?.value.trim()||'',miles=value===''?null:Number(value);
  if(miles!==null&&(!Number.isFinite(miles)||miles<0||miles>100))return alert('Enter a valid bike remaining range in miles.');
- const prefs={calibrationDay:$('calibrationDay')?.value||'2026-09-29',stopTime:$('radarStopTime')?.value||'01:00',batteryMiles:miles,batteryRecordedAt:miles==null?null:new Date().toISOString()};
+ const maxOfferMiles=Number($('maxOfferMiles')?.value)||2.5;
+ if(!Number.isFinite(maxOfferMiles)||maxOfferMiles<0.5||maxOfferMiles>15)return alert('Enter max total offer miles from 0.5 to 15.');
+ const prefs={calibrationDay:$('calibrationDay')?.value||'2026-09-29',stopTime:$('radarStopTime')?.value||'01:00',batteryMiles:miles,maxOfferMiles,batteryRecordedAt:miles==null?null:new Date().toISOString()};
  savePolicyPrefs(prefs);
  $('saveDispatchSettings').disabled=true;
  try{
@@ -218,6 +220,7 @@ function renderManualOffer(){
  if(!$('manualPay'))return;
  const a=evaluateOffer({payout:$('manualPay').value,miles:$('manualMiles').value,
   uberMinutes:$('manualEta').value,bufferPercent:Number($('manualBuffer').value),
+  maxOfferMiles:Number(policyPrefs().maxOfferMiles)||2.5,
   cruiseMph:Number($('manualSpeed').value)});
  $('manualDecision').textContent=a.tier;
  $('manualDecision').className='pill '+(a.verdict==='TAKE'?'take':a.verdict==='SKIP'?'skip':'check');

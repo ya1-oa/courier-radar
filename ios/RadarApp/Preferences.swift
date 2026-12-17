@@ -16,6 +16,7 @@ import RadarCore
     @Published var voltageRemindersEnabled:Bool {didSet{save()}}
     @Published var batteryUpdatedAt:Date? {didSet{save()}}
     @Published var speedMPH:Double {didSet{save()}}
+    @Published var maxOfferMiles:Double {didSet{save()}}
     @Published var vehicle:String {didSet{save()}}
     @Published var aiEnabled:Bool {didSet{save()}}
     @Published var acceptancePercent:Double? {didSet{save()}}
@@ -29,6 +30,7 @@ import RadarCore
         var batteryMiles:Double?
         var batteryUpdatedAt:Date?
         var speedMPH:Double
+        var maxOfferMiles:Double?
         var vehicle:String
         var calibrationEnabled:Bool?
         var batteryNominalVolts:Int?
@@ -45,7 +47,7 @@ import RadarCore
         let saved=UserDefaults.standard.data(forKey:"RadarNativePreferencesV1")
             .flatMap{try? JSONDecoder().decode(Saved.self,from:$0)}
         server=saved?.server ?? "https://delivery-intelligence-ten.vercel.app"
-        goal=saved?.goal ?? 270
+        goal=saved?.goal ?? 200
         calibrationDay=saved?.calibrationDay ?? "2026-09-29"
         calibrationEnabled=saved?.calibrationEnabled ?? false
         stopTime=saved?.stopTime ?? "01:00"
@@ -58,6 +60,7 @@ import RadarCore
         voltageRemindersEnabled=saved?.voltageRemindersEnabled ?? false
         batteryUpdatedAt=saved?.batteryUpdatedAt
         speedMPH=saved?.speedMPH ?? 21
+        maxOfferMiles=saved?.maxOfferMiles ?? 2.5
         vehicle=saved?.vehicle ?? "ebike"
         aiEnabled=saved?.aiEnabled ?? false
         acceptancePercent=saved?.acceptancePercent
@@ -66,7 +69,7 @@ import RadarCore
     private func save(){
         let snapshot=Saved(server:server,goal:goal,calibrationDay:calibrationDay,
                   stopTime:stopTime,batteryMiles:batteryMiles,batteryUpdatedAt:batteryUpdatedAt,
-                  speedMPH:speedMPH,vehicle:vehicle,calibrationEnabled:calibrationEnabled,
+                  speedMPH:speedMPH,maxOfferMiles:maxOfferMiles,vehicle:vehicle,calibrationEnabled:calibrationEnabled,
                   batteryNominalVolts:batteryNominalVolts,fullChargeMiles:fullChargeMiles,
                   batteryVoltage:batteryVoltage,batteryVoltageAt:batteryVoltageAt,
                   voltageReadings:voltageReadings,voltageRemindersEnabled:voltageRemindersEnabled,
@@ -76,7 +79,7 @@ import RadarCore
     var activeCalibrationDay:String {calibrationEnabled ? calibrationDay : "1900-01-01"}
     var policy:DriverPolicy {
         DriverPolicy(dailyGoal:goal,calibrationDay:activeCalibrationDay,stopTime:stopTime,
-            batteryMiles:batteryMiles,lastBatteryUpdate:batteryUpdatedAt,estimatedSpeedMPH:speedMPH)
+            batteryMiles:batteryMiles,lastBatteryUpdate:batteryUpdatedAt,estimatedSpeedMPH:speedMPH,maxOfferMiles:maxOfferMiles)
     }
     var batteryEstimate:BatteryVoltageEstimate? {
         guard let volts=batteryVoltage else{return nil}

@@ -80,3 +80,5 @@ export function zoneFor(lat, lng) {
   return best[1] <= 2.2 ? best[0] : 'Learning zone';
 }
 function haversine(lat1,lon1,lat2,lon2){const r=3958.8,p1=lat1*Math.PI/180,p2=lat2*Math.PI/180,dp=(lat2-lat1)*Math.PI/180,dl=(lon2-lon1)*Math.PI/180,a=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;return 2*r*Math.asin(Math.sqrt(a));}
+
+export async function radarOrder(driverId,action,offer={},id=null){return sbFetch('rpc/radar_order',{method:'POST',body:JSON.stringify({p_driver:driverId,p_action:action,p_offer:offer,p_id:id})});}

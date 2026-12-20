@@ -43,6 +43,9 @@ export function initRadarMap(){
     map.addLayer({id:'restaurant-dot',type:'circle',source:'radar-restaurants',filter:['!',['has','point_count']],paint:{'circle-radius':4,'circle-color':'#00bfff','circle-opacity':.78,'circle-stroke-color':'#03111b','circle-stroke-width':1}});
     map.on('click','restaurant-clusters',async e=>{const feature=e.features?.[0];if(!feature)return;const source=map.getSource('radar-restaurants');const leaves=await source.getClusterLeaves(feature.properties.cluster_id,100,0);const counts={};for(const leaf of leaves){const kind=leaf.properties?.amenity||'food';counts[kind]=(counts[kind]||0)+1}const categories=Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([kind,count])=>`${count} ${kind.replaceAll('_',' ')}`).join(' · ');new maplibregl.Popup({closeButton:false,offset:12}).setLngLat(e.lngLat).setHTML(`<div class="radar-popup"><b>${leaves.length} nearby food venues</b><div>${escapeHtml(categories)}</div><div>Map density only · live Uber order demand unverified</div><div>Do not reposition on density alone.</div></div>`).addTo(map)});
     map.on('click','restaurant-dot',e=>{const f=e.features?.[0];if(!f)return;const p=f.properties||{};new maplibregl.Popup({closeButton:false,offset:8}).setLngLat(e.lngLat).setHTML(`<div class="radar-popup"><b>${escapeHtml(p.name||'Restaurant')}</b><div>${escapeHtml(p.amenity||'food')} · Location only; live orders unverified</div></div>`).addTo(map)});
+    map.addSource('radar-inferred-pickups',{type:'geojson',data:fc()});
+    map.addLayer({id:'inferred-pickups',type:'circle',source:'radar-inferred-pickups',paint:{'circle-radius':8,'circle-color':'#00dca0','circle-opacity':.35,'circle-stroke-color':'#00dca0','circle-stroke-width':2}});
+    map.on('click','inferred-pickups',e=>{const p=e.features?.[0]?.properties||{};new maplibregl.Popup({closeButton:false}).setLngLat(e.lngLat).setHTML('<b>'+escapeHtml(p.merchant)+'</b><div>Estimated arrival · first nearby GPS reading</div>').addTo(map)});
     map.addSource('radar-origins',{type:'geojson',data:fc(),cluster:true,clusterRadius:30});
     map.addLayer({id:'origin-clusters',type:'circle',source:'radar-origins',filter:['has','point_count'],paint:{'circle-radius':12,'circle-color':'#a3ff55','circle-opacity':.75}});
     map.addLayer({id:'origin-count',type:'symbol',source:'radar-origins',filter:['has','point_count'],layout:{'text-field':['get','point_count_abbreviated'],'text-size':11}});
@@ -79,9 +82,10 @@ export function initRadarMap(){
  return ready;
 }
 
-export async function updateRadarMap({features=[],position=null,destination=null,target=null,history=[],restaurants=[],origins=[],destinationCells=[],fit=false}={}){
+export async function updateRadarMap({features=[],position=null,destination=null,target=null,history=[],restaurants=[],origins=[],destinationCells=[],pickupEstimates=[],fit=false}={}){
  await initRadarMap();
  map.getSource('radar-cells')?.setData(fc(features));
+ map.getSource('radar-inferred-pickups')?.setData(fc(pickupEstimates.filter(validPoint).map(p=>({type:'Feature',properties:{merchant:p.merchant},geometry:{type:'Point',coordinates:[Number(p.lng),Number(p.lat)]}}))));
  map.getSource('radar-destination-cells')?.setData(fc(destinationCells.filter(validPoint).map(p=>({type:'Feature',properties:{count:p.count,block:p.block},geometry:{type:'Point',coordinates:[Number(p.lng),Number(p.lat)]}}))));
  const restaurantFeatures=(restaurants||[]).filter(validPoint).map(r=>({type:'Feature',properties:{name:r.name||'Restaurant',amenity:r.amenity||'food'},geometry:{type:'Point',coordinates:[Number(r.lng),Number(r.lat)]}}));
  map.getSource('radar-restaurants')?.setData(fc(restaurantFeatures));

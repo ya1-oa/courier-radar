@@ -159,3 +159,11 @@ This file is append-only. Every major implementation pass must add an entry desc
 - Zero Uber-observed restaurants is rendered as “Uber coverage unconfirmed,” not as a claim that the restaurants are not on Uber Eats.
 - “Confirmed pickup” means confirmed by this rider's completed Radar/Uber history; it is not an Uber-platform certification.
 - General OSM/Supabase restaurant inventory is never labeled “confirmed Uber Eats.”
+
+
+## v54 — Simple order recorder
+- Every readable capture (including the existing iPhone decision-only request) now persists atomically with an offer event before returning success. Repeated scans are deduplicated.
+- Radar Next is Accepted → Finished. Explicit Skip and Cancel remain; a newer scan supersedes unconfirmed offers without treating them as explicit rejections. No pickup or intermediate stop logging.
+- Offer economics = payout / Uber ETA × 60; no reposition, merchant, idle or return penalties. Default $28/hour floor, reduced to $20 near the existing 60% AR target; manual choice always wins.
+- Dashboard distinguishes all scanned-offer estimated hourly rate, completed estimated hourly rate, and actual tracked online hourly rate. Existing historical records are preserved.
+- Database migration: supabase/migrations/20261219_simple_radar_orders.sql. Production iPhone shortcut smoke test still required.

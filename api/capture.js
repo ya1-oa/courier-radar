@@ -15,6 +15,8 @@ export function simpleDecision(parsed,body={},target=35){
  const decision={verdict,action:verdict==='TAKE'?'TAKE':'DECLINE',acceptanceRate,minimumAcceptanceRate,countsTowardAcceptanceRate:counted,protected:protect,floor,reason:(rate.dollarsPerHour>=floor?'Offer meets hourly floor.':'Offer below hourly floor.')+(protect?' Acceptance rate near/below 60%; reduced floor, not forced acceptance.':''),requiresManualSafetyCheck:true};
  return {rate,decision};
 }
+
+function gps(body){const lat=body.lat,lng=body.lng;return typeof lat==='number'&&typeof lng==='number'&&Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180&&(lat!==0||lng!==0)?{lat,lng}:{};}
 export default async function handler(req,res){
  cors(res); if(req.method==='OPTIONS')return res.status(204).end(); if(req.method!=='POST')return res.status(405).json({error:'POST only'});
  const driverId=requireToken(req,res);if(!driverId)return;
@@ -23,7 +25,7 @@ export default async function handler(req,res){
  const action=explicit&&['next','accept','accepted','skip','decline','rejected','finish','finished','delivered','cancelled'].includes(explicit)?explicit:screen.kind==='lifecycle'?(screen.stage==='delivered'?'delivered':'accepted'):null;
  if(action){
    if(!dbConfigured())return res.status(503).json({ok:false,persisted:false,error:'Database unavailable'});
-   try{const result=await radarOrder(driverId,action,{},body.offerId||body.id||null);
+   try{const result=await radarOrder(driverId,action,gps(body),body.offerId||body.id||null);
    if(result.error)return res.status(409).json({ok:false,persisted:false,...result});
    return res.status(200).json({ok:true,updated:!result.duplicate,...result,screen,label:result.state==='delivered'?'FINISHED':result.state==='accepted'?'ACCEPTED':String(result.state).toUpperCase()});}
    catch(error){return res.status(503).json({ok:false,persisted:false,error:'Order update was not confirmed; retry in Radar.'});}
@@ -34,7 +36,7 @@ export default async function handler(req,res){
  const {rate,decision}=calc,response={ok:true,verdict:decision.verdict,action:decision.action,decision,acceptanceRate:decision.acceptanceRate,parsed,rate,uberRate:rate,uberEtaMinutes:parsed.etaMinutes,offerKind:parsed.offerKind,stackCount:parsed.stackCount};
  try{
    if(!dbConfigured())throw new Error('Database unavailable');
-   const result=await radarOrder(driverId,'capture',{payout:parsed.payout,miles:parsed.miles,eta_minutes:parsed.etaMinutes,merchant:parsed.merchant,is_shop:parsed.isShop,item_count:parsed.itemCount,parser_confidence:parsed.confidence,vehicle:body.vehicle||'ebike',offer_kind:parsed.offerKind,stack_count:parsed.stackCount});
+   const result=await radarOrder(driverId,'capture',{...gps(body),raw_text:parsed.rawText,payout:parsed.payout,miles:parsed.miles,eta_minutes:parsed.etaMinutes,merchant:parsed.merchant,is_shop:parsed.isShop,item_count:parsed.itemCount,parser_confidence:parsed.confidence,vehicle:body.vehicle||'ebike',offer_kind:parsed.offerKind,stack_count:parsed.stackCount});
    if(result.error||!result.persisted)throw new Error('No persistence confirmation');
    return res.status(200).json({...response,...result});
  }catch(error){

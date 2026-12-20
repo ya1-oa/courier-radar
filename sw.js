@@ -1,4 +1,4 @@
-const CACHE='courier-radar-v53-unified-capture';
+const CACHE='courier-radar-v54-simple-orders';
 const STATIC=['/','/styles.css','/app.js','/map.js','/lib-network.js','/lib-dispatch.js','/lib-screen.js','/ui.css','/manifest.webmanifest','/icon.svg'];
 
 self.addEventListener('install',event=>{

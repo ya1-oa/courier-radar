@@ -60,7 +60,7 @@ async function quietReview(){
  const now=Date.now();if(now-quietChecked<1800000||scanInFlight)return;
  const first=!quietChecked;quietChecked=now;
  await refreshStartPlan(true);
- if(!startPlan||!shift()||idleState().busy)return;
+ if(!startPlan||!shift()||shift().startedAt!==s.startedAt||idleState().busy)return;
  const elapsed=(now-Date.parse(s.startedAt))/3600000,earned=Number(statsData?.shiftEarnings||0);
  const pace=Number(riderSettings.target_dph||25);
  if(!first&&(elapsed>0&&earned/elapsed>=pace||idleState().minutes<30)){quietPlan={advice:'WAIT',reason:'Stay available',radius:'HOLD POSITION',confidence:'OBSERVED'};}
@@ -94,7 +94,7 @@ function renderZonePicker(){
  el.innerHTML=rows.length?rows.map((z,i)=>'<button type="button" data-zone-pick="'+i+'"><b>'+(z.sampled?'OBSERVED':'INSUFFICIENT EXPOSURE')+'</b><span>'+z.zone+'</span><small>'+z.availableMinutes.toFixed(0)+' effective available min · '+z.offers.toFixed(1)+' observed offers · '+Math.round(z.confidence*100)+'% model confidence</small></button>').join(''):'<span>No location observations in this time block yet.</span>';
  el.querySelectorAll('[data-zone-pick]').forEach(btn=>btn.onclick=()=>{const z=rows[Number(btn.dataset.zonePick)];if(!z)return;const box=$('pocketWhy');if(box)box.classList.remove('hidden');if($('pocketWhyTitle'))$('pocketWhyTitle').textContent=z.zone;if($('pocketWhyEvidence'))$('pocketWhyEvidence').textContent='Personal available-time evidence: '+z.availableMinutes.toFixed(0)+' weighted minutes / '+z.offers.toFixed(1)+' observed Uber offers. Confidence '+Math.round(z.confidence*100)+'%. This is an inspection view, not a relocation instruction.'});
 }
-async function logRecommendation(context='live'){const c=zoneChoice(),rec=recommendation();if(!c||!shift())return;const key=[context,rec.advice,c.lat,c.lng,Math.floor((idleState().minutes||0)/2)].join('|');if(key===lastLoggedRecommendation)return;lastLoggedRecommendation=key;await api('/api/settings?resource=recommendation',{method:'POST',body:JSON.stringify({context,action:rec.advice,zoneType:c.zoneType,targetLabel:c.label,targetLat:c.lat,targetLng:c.lng,originLat:position?.lat,originLng:position?.lng,distanceMiles:c.distanceMiles,confidence:c.confidence,score:c.score,reason:rec.reason,idleMinutes:idleState().minutes,timeBlock:startPlan?.block,source:startPlan?.source,evidence:{personalOffers:c.personalOffers,qualifiedOffers:c.qualifiedOffers,completed:c.completed,venues:c.venues,nearbyRestaurantCount:c.nearbyRestaurantCount,expectedWaitMinutes:c.expectedWaitMinutes,next5Probability:c.next5Probability,predictedUtilization:c.predictedUtilization,arrivalRatePerAvailableHour:c.arrivalRatePerAvailableHour,waitAt:c.waitAt?.name||null,externalScore:c.externalScore,historyScore:c.historyScore,eventScore:c.eventScore,baselineExpectedPayout:Number(c.avgPayout||0),selected:Boolean(selectedZone)}})}).catch(()=>null)}
+async function logRecommendation(context='live'){const rec=recommendation(),c=rec.target?(startPlan?.localCandidates||[]).find(x=>x.lat===rec.target.lat&&x.lng===rec.target.lng):null;if(!c||!shift())return;const key=[context,rec.advice,c.lat,c.lng,Math.floor((idleState().minutes||0)/2)].join('|');if(key===lastLoggedRecommendation)return;lastLoggedRecommendation=key;await api('/api/settings?resource=recommendation',{method:'POST',body:JSON.stringify({context,action:rec.advice,zoneType:c.zoneType,targetLabel:c.label,targetLat:c.lat,targetLng:c.lng,originLat:position?.lat,originLng:position?.lng,distanceMiles:c.distanceMiles,confidence:c.confidence,score:c.score,reason:rec.reason,idleMinutes:idleState().minutes,timeBlock:startPlan?.block,source:startPlan?.source,evidence:{personalOffers:c.personalOffers,qualifiedOffers:c.qualifiedOffers,completed:c.completed,venues:c.venues,nearbyRestaurantCount:c.nearbyRestaurantCount,expectedWaitMinutes:c.expectedWaitMinutes,next5Probability:c.next5Probability,predictedUtilization:c.predictedUtilization,arrivalRatePerAvailableHour:c.arrivalRatePerAvailableHour,waitAt:c.waitAt?.name||null,externalScore:c.externalScore,historyScore:c.historyScore,eventScore:c.eventScore,baselineExpectedPayout:Number(c.avgPayout||0),selected:Boolean(selectedZone)}})}).catch(()=>null)}
 async function refreshLearning(){
  if(!token())return;
  try{
@@ -123,7 +123,7 @@ async function refreshStartPlan(force=false){
   const next=await api(`/api/start-plan?lat=${p.lat}&lng=${p.lng}&block=${encodeURIComponent(blockFor())}`);
   startPlan={...next,_origin:{lat:p.lat,lng:p.lng}};startPlanAt=Date.now();if(force)selectedZone=null;
   if(box)box.dataset.state='complete';
-  renderStartPlan();renderIdleCommand();await renderMap();logRecommendation('zone_scan');
+  renderStartPlan();renderIdleCommand();await renderMap();
   
   scanCompleteTimer=setTimeout(()=>{if(box&&box.dataset.state==='complete')box.dataset.state='ready'},1100);
  }catch(e){

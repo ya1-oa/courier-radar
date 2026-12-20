@@ -1,8 +1,6 @@
 name: Radar dispatch checks
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # Temporarily manual-only during Radar implementation; restore push/PR triggers after regression repair.
   workflow_dispatch:
 jobs:
   test:

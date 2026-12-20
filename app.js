@@ -46,29 +46,35 @@ function lifecycleLabel(o){const state=String(o?.state||'observed').toLowerCase(
 function renderOrderMirrors(last){if(!last)return;if($('offerPerMile'))$('offerPerMile').textContent=Number(last.miles)>0?money(Number(last.payout)/Number(last.miles)):'—';if($('lastOrderType'))$('lastOrderType').textContent=last.is_shop?`Shop & Deliver${last.item_count?' ('+last.item_count+')':''}`:(last.offer_kind==='addon'?'Add-on delivery':'Restaurant delivery');if($('mapPay'))$('mapPay').textContent=money(last.payout);if($('lastOrderType')&&Number(last.stack_count||1)>1)$('lastOrderType').textContent=`${last.stack_count} deliveries · ${last.offer_kind==='addon'?'add-on stack':'stack'}`;if($('mapMerchant'))$('mapMerchant').textContent=last.merchant||'Unknown merchant';if($('mapMeta'))$('mapMeta').textContent=`${last.miles?Number(last.miles).toFixed(1)+' mi · ':''}${last.eta_minutes?last.eta_minutes+' min Uber · ':''}${last.dropoff_zone||last.dropoff_text||'destination learning'}`;}function bestCell(){return allCells().sort((a,b)=>(b.properties?.score||0)-(a.properties?.score||0))[0]||null}function heatForCell(cell){return allCells().find(f=>f.properties?.cell===cell)?.properties?.heat||null}
 function idleState(){const s=shift(),last=signalOffers()[0];if(!s)return{minutes:null,seconds:null};if(last&&['accepted','arrived','picked_up'].includes(String(last.state||'').toLowerCase()))return{minutes:0,seconds:0,start:null,busy:true};const events=(statsData?.recentEvents||[]).filter(e=>e.offer_id===last?.id),terminal=events.filter(e=>['delivered','completed','rejected','passed'].includes(String(e.event||'').toLowerCase())).sort((a,b)=>new Date(b.captured_at)-new Date(a.captured_at))[0],start=terminal?.captured_at||last?.captured_at||s.startedAt,total=Math.max(0,Math.floor((Date.now()-new Date(start).getTime())/1000));return{minutes:total/60,seconds:total,start,busy:false}}
 function utilizationModel(){const target=Number(startPlan?.targetUtilization||.80),active=Number(startPlan?.referenceActiveMinutes||17.5),budget=Number(startPlan?.idleBudgetMinutes||active*(1-target)/target),idle=Number(idleState().minutes||0),remaining=Math.max(0,budget-idle),pressure=budget>0?idle/budget:0;return{target,active,budget,idle,remaining,pressure}}
-let quietPlan=null,quietChecked=0,quietShift='',quietVisited=new Set();
+let quietPlan=null,quietChecked=0,quietShift='',quietVisited=new Set(),quietRunning=false;
 function recommendation(){
  const s=shift(),work=idleState(),hold={advice:'WAIT',reason:'Stay available',radius:'HOLD POSITION',confidence:'LEARNING'};
  if(!s)return {...hold,advice:'START SHIFT'};
  if(work.busy)return {...hold,advice:'ON DELIVERY'};
- if(!position||Date.now()-Number(position.capturedAt||0)>360000)return hold;
+ if(!position||Date.now()-Number(position.capturedAt||0)>360000||quietShift!==s.startedAt)return hold;
+ if(quietPlan?.target&&geoMiles(position.lat,position.lng,quietPlan.target.lat,quietPlan.target.lng)<=.15)return hold;
  return quietPlan||hold;
 }
 async function quietReview(){
- const s=shift();if(!s||idleState().busy)return;
+ const s=shift();if(!s||idleState().busy||quietRunning)return;
  if(quietShift!==s.startedAt){quietShift=s.startedAt;quietChecked=0;quietPlan=null;quietVisited=new Set();}
  const now=Date.now();if(now-quietChecked<1800000||scanInFlight)return;
- const first=!quietChecked;quietChecked=now;
+ const first=!quietChecked;quietRunning=true;
+ try{
  await refreshStartPlan(true);
  if(!startPlan||!shift()||shift().startedAt!==s.startedAt||idleState().busy)return;
- const elapsed=(now-Date.parse(s.startedAt))/3600000,earned=Number(statsData?.shiftEarnings||0);
- const pace=Number(riderSettings.target_dph||25);
- if(!first&&(elapsed>0&&earned/elapsed>=pace||idleState().minutes<30)){quietPlan={advice:'WAIT',reason:'Stay available',radius:'HOLD POSITION',confidence:'OBSERVED'};}
- else {
- const choices=(startPlan.localCandidates||[]).filter(x=>x.distanceMiles<=2.5&&!quietVisited.has(x.lat+','+x.lng));
- const c=choices[0];if(c&&c.distanceMiles>.35){quietVisited.add(c.lat+','+c.lng);quietPlan={advice:'EXPLORE',reason:'Restaurant cluster · demand unverified',radius:c.distanceMiles+' mi',confidence:'EXPLORATION',target:{lat:c.lat,lng:c.lng,zone:c.waitAt?.name||c.names?.[0]||'Restaurant cluster',miles:c.distanceMiles}};}else quietPlan=null;
+ quietChecked=now;
+ const elapsed=(now-Date.parse(s.startedAt))/3600000,earned=Number(statsData?.shiftEarnings||0),pace=Number(riderSettings.target_dph||25),idle=Number(idleState().minutes||0);
+ quietPlan={advice:'WAIT',reason:'Stay available',radius:'HOLD POSITION',confidence:'LEARNING'};
+ const c=startPlan.recommended;
+ if((first||idle>=30)&&!(elapsed>=.5&&earned/elapsed>=pace)&&startPlan.decision==='MOVE'&&Number(startPlan.moveGainDollarsNextHour)>2&&c?.distanceMiles<=2.5&&c.distanceMiles>.35){
+ quietPlan={advice:'MOVE',reason:'Estimated next-hour gain '+money(startPlan.moveGainDollarsNextHour),radius:c.distanceMiles+' mi',confidence:'MEASURED HISTORY',target:{lat:c.lat,lng:c.lng,zone:c.waitAt?.name||c.names?.[0]||'Restaurant cluster',miles:c.distanceMiles}};
+ }else if((first||idle>=60)&&!(elapsed>=.5&&earned/elapsed>=pace)&&startPlan.decision==='INSUFFICIENT_DATA'){
+ const candidate=(startPlan.localCandidates||[]).find(x=>x.distanceMiles>.35&&x.distanceMiles<=1&&!quietVisited.has(x.lat+','+x.lng));
+ if(candidate){quietVisited.add(candidate.lat+','+candidate.lng);quietPlan={advice:'EXPLORE',reason:'Nearby restaurant cluster · demand unverified',radius:candidate.distanceMiles+' mi',confidence:'EXPLORATION',target:{lat:candidate.lat,lng:candidate.lng,zone:candidate.waitAt?.name||candidate.names?.[0]||'Restaurant cluster',miles:candidate.distanceMiles}};}
  }
- renderMap();renderStartPlan();logRecommendation('scheduled_review');
+ renderMap();renderStartPlan();if(quietPlan.target)logRecommendation('scheduled_review');
+ }finally{quietRunning=false}
 }
 function renderIdleCommand(){
  const box=$('idleCommand'),timer=$('idleTimer'),action=$('moveAction'),why=$('moveReason'),since=$('idleSince');

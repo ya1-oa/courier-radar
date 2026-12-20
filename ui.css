@@ -233,3 +233,6 @@ body:not(.has-actionable-offer) .live-map-view.active .order-drawer:not([open]){
 .live-map-view.active .route-to-target.hidden{display:none!important}
 .capture-help{margin-top:13px;padding:12px;border:1px solid var(--hair);border-radius:11px;background:#10191e}
 .capture-help summary{font-size:12px}.capture-help .hint{margin-top:10px}
+
+/* Recap is above persistent navigation and respects mobile safe areas. */
+#shiftRecap:not(.hidden){position:fixed!important;inset:0!important;z-index:9999!important;display:flex!important;align-items:center;justify-content:center;padding: max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));box-sizing:border-box}#shiftRecap .shift-recap{width:100%;max-width:420px;max-height:85dvh;overflow:auto;padding:24px;box-sizing:border-box}#shiftRecap .recap-section:empty{display:none}#shiftRecap .recap-done{width:100%;margin-top:20px}

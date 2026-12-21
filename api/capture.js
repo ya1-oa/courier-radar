@@ -1,5 +1,5 @@
 import { inspectUberScreen } from '../lib-screen.js';
-import { cors, requireToken, dbConfigured, bodyOf, radarOrder, readGPS, acceptanceFloor } from './_shared.js';
+import { cors, requireToken, dbConfigured, bodyOf, radarOrder, select, readGPS, acceptanceFloor } from './_shared.js';
 
 export function simpleDecision(parsed,body={},target=35){
  const payout=Number(parsed.payout), minutes=Number(parsed.etaMinutes);
@@ -24,7 +24,9 @@ export default async function handler(req,res){
  const action=explicit&&['next','accept','accepted','skip','decline','rejected','finish','finished','delivered','cancelled'].includes(explicit)?explicit:screen.kind==='lifecycle'?(screen.stage==='delivered'?'delivered':'accepted'):null;
  if(action){
    if(!dbConfigured())return res.status(503).json({ok:false,persisted:false,error:'Database unavailable'});
-   try{const result=await radarOrder(driverId,action,readGPS(body),body.offerId||body.id||null);
+   try{let chosen=action,id=body.offerId||body.id||null;
+   if(action==='next'&&!id){const rows=await select('offers?driver_id=eq.'+driverId+'&order=captured_at.desc&limit=1&select=id,state,captured_at');const last=rows?.[0];if(!last||last.state!=='observed'||Date.now()-Date.parse(last.captured_at)>60000)return res.status(200).json({ok:true,updated:false,label:'NO FRESH OFFER',reason:'Use explicit Finished or Skip; old offers are never accepted by Next.'});id=last.id;chosen='accepted';}
+   const result=await radarOrder(driverId,chosen,readGPS(body),id);
    if(result.error)return res.status(409).json({ok:false,persisted:false,...result});
    return res.status(200).json({ok:true,updated:!result.duplicate,...result,gpsReceived:Object.keys(readGPS(body)).length===2,screen,label:result.state==='delivered'?'FINISHED':result.state==='accepted'?'ACCEPTED':String(result.state).toUpperCase()});}
    catch(error){return res.status(503).json({ok:false,persisted:false,error:'Order update was not confirmed; retry in Radar.'});}

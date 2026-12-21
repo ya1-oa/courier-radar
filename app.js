@@ -25,7 +25,9 @@ function planIsStale(){if(!startPlan||!position)return true;const o=startPlan._o
 function blockFor(d=new Date()){const h=d.getHours()+d.getMinutes()/60;if(h>=6&&h<10.5)return'BREAKFAST';if(h>=10.5&&h<14.5)return'LUNCH';if(h>=14.5&&h<16.5)return'AFTERNOON';if(h>=16.5&&h<21)return'DINNER';if(h>=21||h<1)return'LATE';return'OFF-PEAK'}
 async function api(path,opt={}){if(!token())throw new Error('Set your capture token first.');const r=await fetch(path,{...opt,headers:{...headers(),...(opt.headers||{})}}),data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||`HTTP ${r.status}`);return data}
 function getLocation(fresh=false){return new Promise((resolve,reject)=>{if(!navigator.geolocation)return reject(new Error('Location unavailable'));navigator.geolocation.getCurrentPosition(p=>{position={lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy,capturedAt:p.timestamp};resolve(position)},reject,{enableHighAccuracy:true,maximumAge:fresh?0:45000,timeout:8000})})}
-async function pingPresence(event='heartbeat'){if(!shift()||!token())return;try{const p=await getLocation(true);await api('/api/presence',{method:'POST',body:JSON.stringify({...p,event,vehicle:profile().vehicle})});}catch{}}
+let presenceBusy=false,lastPresenceSaved=0,presenceError='';
+async function pingPresence(event='heartbeat'){if(!shift()||!token()||presenceBusy)return;presenceBusy=true;try{const p=await getLocation(true);if(p.accuracy>100)throw new Error('GPS accuracy exceeds 100 m');const out=await api('/api/presence',{method:'POST',body:JSON.stringify({...p,event,vehicle:profile().vehicle})});if(!out.persisted)throw new Error('GPS not saved');lastPresenceSaved=Date.now();presenceError='';}catch(e){presenceError=e.message||'GPS unavailable';}finally{presenceBusy=false;renderTelemetry();}}
+function renderTelemetry(){const el=$('gpsTelemetry');if(el)el.textContent=!shift()?'GPS · offline':presenceError?'GPS · '+presenceError:lastPresenceSaved?'GPS · '+Math.round((Date.now()-lastPresenceSaved)/1000)+'s since saved':'GPS · awaiting fix';}
 function isOfferSignal(o){if(!o)return false;if(Number(o.payout)>0||Number(o.miles)>0||Number(o.eta_minutes)>0)return true;const t=String(o.raw_text||'').toLowerCase();return /(guaranteed|incl\. tip|includes expected tip|delivery|shop & deliver|add a delivery|accept request|\baccept\b)/.test(t)}
 function signalOffers(){return offers.filter(isOfferSignal)}
 function recent(minutes=60){const cut=Date.now()-minutes*60000;return signalOffers().filter(o=>new Date(o.captured_at).getTime()>=cut)}
@@ -61,8 +63,8 @@ async function quietReview(){
  const now=Date.now();if(now-quietChecked<1800000||scanInFlight)return;
  const first=!quietChecked;quietRunning=true;
  try{
- await refreshStartPlan(true);
- if(!startPlan||!shift()||shift().startedAt!==s.startedAt||idleState().busy)return;
+ const previousPlanAt=startPlanAt;await refreshStartPlan(true);
+ if(startPlanAt===previousPlanAt||!startPlan||!shift()||shift().startedAt!==s.startedAt||idleState().busy)return;
  quietChecked=now;
  const elapsed=(now-Date.parse(s.startedAt))/3600000,earned=Number(statsData?.shiftEarnings||0),pace=Number(riderSettings.target_dph||25),idle=Number(idleState().minutes||0);
  quietPlan={advice:'WAIT',reason:'Stay available',radius:'HOLD POSITION',confidence:'LEARNING'};
@@ -167,7 +169,7 @@ async function refreshData(){
   const settings=await api('/api/settings').catch(()=>null);
   if(settings?.settings){if(settings.settings.dispatch_policy&&Object.keys(settings.settings.dispatch_policy).length)savePolicyPrefs(settings.settings.dispatch_policy);riderSettings={...riderSettings,...settings.settings};saveProfile({target:Number(riderSettings.target_dph||35),vehicle:riderSettings.vehicle||profile().vehicle});renderRiderSettings();}
   const p=profile();
-  const n=await api(`/api/network?hours=168&vehicle=${encodeURIComponent(p.vehicle)}&target=${Number(riderSettings.target_dph||p.target)}`).catch(()=>null);
+  const n=await api(`/api/network?hours=2880&vehicle=${encodeURIComponent(p.vehicle)}&target=${Number(riderSettings.target_dph||p.target)}`).catch(()=>null);
   if(n)network=n;
   if(st?.activeShift)saveShift({startedAt:st.activeShift.started_at});else if(shift())saveShift(null);
  }catch(e){console.error('Core Radar refresh failed',e);}
@@ -199,7 +201,7 @@ function buildShiftRecap(endedShift){const started=new Date(endedShift?.started_
 function showShiftRecap(endedShift){const r=buildShiftRecap(endedShift);$('recapTitle').textContent='Session complete';$('recapHero').innerHTML='<div style="display:grid;gap:12px"><strong style="font-size:2rem">'+money(r.earned)+'</strong><span>'+Math.round(r.duration)+' min online · '+r.orders+' deliveries</span><span>'+money(r.rate)+'/hr</span></div>';$('recapLeaks').textContent='';$('recapDecisions').textContent='';$('recapNext').textContent='';$('shiftRecap').classList.remove('hidden');}
 let shiftChanging=false;
 async function toggleShift(){if(shiftChanging)return;shiftChanging=true;const btn=$('shiftBtn');if(btn)btn.disabled=true;try{if(shift()){const out=await api('/api/shift',{method:'POST',body:JSON.stringify({action:'end'})});if(!out.shift?.ended_at)throw new Error('Shift end was not confirmed');await pingPresence('shift_end');saveShift(null);if(heartbeat)clearInterval(heartbeat);heartbeat=null;await refreshData().catch(()=>null);render();showShiftRecap(out.shift);return}const out=await api('/api/shift',{method:'POST',body:JSON.stringify({action:'start',vehicle:profile().vehicle})});if(!out.shift?.started_at)throw new Error('Shift start was not confirmed');saveShift({startedAt:out.shift.started_at});await pingPresence('shift_start');startHeartbeat();render();renderMap();quietReview().catch(()=>null);}catch(e){alert(e.message)}finally{shiftChanging=false;if(btn)btn.disabled=false}}
-function startHeartbeat(){if(heartbeat)clearInterval(heartbeat);if(shift())heartbeat=setInterval(()=>pingPresence('heartbeat'),120000)}
+function startHeartbeat(){if(heartbeat)clearInterval(heartbeat);heartbeat=setInterval(()=>{if(shift()&&document.visibilityState==='visible')pingPresence('heartbeat');renderTelemetry()},30000)}
 function updateClock(){const s=shift();if(!s){$('shiftClock').textContent='0:00';return}const sec=Math.floor((Date.now()-new Date(s.startedAt))/1000),h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60);$('shiftClock').textContent=`${h}:${String(m).padStart(2,'0')}`}
 async function testCapture(){try{const p=await getLocation(true).catch(()=>({})),last=offers[0],idleMinutes=last?minsSince(last.captured_at):0,out=await api('/api/capture',{method:'POST',body:JSON.stringify({text:$('testText').value,...p,idleMinutes,vehicle:profile().vehicle,acceptanceRate:riderSettings.acceptance_rate_current,acceptanceRateFloor:riderSettings.acceptance_rate_floor})});alert(`${out.verdict} · ${out.parsed.merchant||'merchant?'} · ${out.rate?`$${Math.round(out.rate.dollarsPerHour)}/hr`:'rate?'}`);await refreshData()}catch(e){alert(e.message)}}
 const onboardSteps=[

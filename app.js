@@ -158,11 +158,12 @@ function renderStartPlan(){
  if($('startPlanReason'))$('startPlanReason').textContent=rec.reason+(rec.target?' '+rec.target.miles+' miles travel.':'')+' Restaurant density alone does not create MOVE instructions.';
  $('pocketWhy')?.classList.add('hidden');
 }
+let lastFeedSync=0,feedSyncError='';
 async function refreshData(){
  if(!token()){render();return;}
  try{
   // Earnings/feed are core. Never let optional heatmap/cluster calls blank the dashboard.
-  const f=await api('/api/feed?hours=168');offers=f.offers||[];const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Los_Angeles'});const completed=offers.filter(o=>['delivered','completed'].includes(o.state)&&new Date(o.captured_at).toLocaleDateString('en-CA',{timeZone:'America/Los_Angeles'})===today);const captured=completed.reduce((n,o)=>n+Number(o.final_payout??o.payout??0),0);statsData={...statsData,todayCapturedEarnings:captured,todayEarnings:captured,todayOrders:completed.length};for(const id of ['todayEarned','statsTodayEarned','historyTodayTotal'])if($(id))$(id).textContent=money(captured);try{renderActiveDelivery()}catch(e){console.error(e)}
+  const f=await api('/api/feed?hours=168');if(!Array.isArray(f.offers)||f.configured===false)throw Error('Feed unavailable');offers=f.offers;lastFeedSync=Date.now();feedSyncError='';const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Los_Angeles'});const completed=offers.filter(o=>['delivered','completed'].includes(o.state)&&new Date(o.captured_at).toLocaleDateString('en-CA',{timeZone:'America/Los_Angeles'})===today);const captured=completed.reduce((n,o)=>n+Number(o.final_payout??o.payout??0),0);statsData={...statsData,todayCapturedEarnings:captured,todayEarnings:captured,todayOrders:completed.length};for(const id of ['todayEarned','statsTodayEarned','historyTodayTotal'])if($(id))$(id).textContent=money(captured);try{renderActiveDelivery()}catch(e){console.error(e)}
   const st=await api('/api/stats').catch(e=>{console.error('Stats unavailable',e);return null});if(st)statsData={...st,todayEarnings:st.todayCapturedEarnings??captured};if(st?.activeShift)saveShift({startedAt:st.activeShift.started_at});
   render();renderStats();
   render();renderStats();
@@ -172,7 +173,7 @@ async function refreshData(){
   const n=await api(`/api/network?hours=2880&vehicle=${encodeURIComponent(p.vehicle)}&target=${Number(riderSettings.target_dph||p.target)}`).catch(()=>null);
   if(n)network=n;
   if(st?.activeShift)saveShift({startedAt:st.activeShift.started_at});else if(st&&shift())saveShift(null);
- }catch(e){console.error('Core Radar refresh failed',e);}
+ }catch(e){feedSyncError=e.message;console.error('Core Radar refresh failed',e);}
  render();renderStats();renderMap();quietReview().catch(()=>null);
 }
 async function renderMap(){try{await initRadarMap();const shared=network.market?.length?network.market:null,base=shared||network.personal||[],clusterByCell=new Map(clusters.map(x=>[x.properties?.cell,x.properties])),features=base.map(f=>({...f,properties:{...f.properties,...(clusterByCell.get(f.properties?.cell)||{})}}));for(const cl of clusters){if(!features.some(f=>f.properties?.cell===cl.properties?.cell))features.push(cl)};const last=signalOffers()[0],destination=last?.dropoff_lat!=null&&last?.dropoff_lng!=null?{lat:Number(last.dropoff_lat),lng:Number(last.dropoff_lng),zone:last.dropoff_zone}:null,best=bestCell(),coords=best?.geometry?.type==='Polygon'?best.geometry.coordinates?.[0]:null,planned=mapsTarget(),target=planned?{...planned,lat:Number(planned.lat),lng:Number(planned.lng)}:null;await updateRadarMap({features,position,destination,target,history:statsData?.recentEvents||[],origins:signalOffers(),pickupEstimates:statsData?.pickupEstimates||[],merchantFlows:statsData?.merchantFlows||[],destinationCells:(statsData?.destinationCells||[]).filter(c=>c.block===blockFor()),restaurants:startPlan?.merchants||[],fit:false});$('networkBadge').textContent=shared?'NETWORK':'PERSONAL';$('networkBadge').classList.toggle('live',Boolean(shared));if($('currentCellLabel')){$('currentCellLabel').textContent=last?.market_cell||last?.dropoff_market_cell||'CELL LEARNING'}if($('homeMapStatus'))$('homeMapStatus').textContent=features.length?`${features.length} learned cells · tap a cell for offer flow, confidence, $/hr and merchants`:'Capture offers while online to train cells.';$('mapStatus').textContent=features.length?`${features.length} learned restaurant-flow cell${features.length===1?'':'s'} · HOT/WARM/COOL/DEAD is based on observed offer flow, payout quality, recency, and confidence.`:'Capture offers while online. Unknown Uber supply is inferred from the market response you observe: offers per online exposure-hour.';}catch(e){$('mapStatus').textContent=`Map unavailable: ${e.message}`}}
@@ -276,7 +277,7 @@ async function importUberCsv(){const file=$('earningsFile')?.files?.[0];if(!file
 if($('importEarnings'))$('importEarnings').onclick=importUberCsv;
 function setTab(name){const current=document.querySelector('.view.active'),next=document.querySelector(`.view[data-view="${name}"]`);if(current===next)return;const order=['live','history','money','plan'],dir=order.indexOf(name)>=order.indexOf(current?.dataset.view)?1:-1;document.documentElement.style.setProperty('--swipe-dir',dir);document.querySelectorAll('.nav-btn').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));current?.classList.add('view-leaving');next?.classList.add('view-entering');requestAnimationFrame(()=>{current?.classList.remove('active','view-leaving');next?.classList.add('active');next?.classList.remove('view-entering')});if(name==='live')setTimeout(()=>renderMap(),260);window.scrollTo({top:0,behavior:'instant'});}
 document.querySelectorAll('.nav-btn').forEach(btn=>btn.onclick=()=>{haptic(12);setTab(btn.dataset.tab)});
-setInterval(()=>{const el=$('syncStatus');if(!el)return;el.classList.toggle('ok',Boolean(token()));el.textContent=token()?'SYNCED':'SETUP';},1000);
+setInterval(()=>{const el=$('syncStatus');if(!el)return;const ok=!!token()&&!feedSyncError&&Date.now()-lastFeedSync<90000;el.classList.toggle('ok',ok);el.textContent=!token()?'SETUP':ok?'SYNCED':feedSyncError?'SYNC ERROR':'CONNECTING';},1000);
 
 document.querySelectorAll('[data-tab-jump]').forEach(b=>b.onclick=()=>setTab(b.dataset.tabJump));
 

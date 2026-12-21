@@ -1,3 +1,4 @@
+import { buildDispatchModel, dispatchZone, dispatchBlock } from '../lib-dispatch.js';
 import { inspectUberScreen } from '../lib-screen.js';
 import { cors, requireToken, dbConfigured, bodyOf, radarOrder, select, insert, patch, readGPS, acceptanceFloor } from './_shared.js';
 
@@ -42,14 +43,17 @@ export default async function handler(req,res){
  let context={alternatives:[],expectedWaitMinutes:null};
  try{
  const now=Date.now(), since=new Date(now-3*3600000).toISOString();
- const [rows,shifts]=await Promise.all([select(`offers?driver_id=eq.${driverId}&captured_at=gte.${encodeURIComponent(since)}&order=captured_at.desc&limit=100&select=id,payout,eta_minutes,state,captured_at,lat,lng,final_payout`),select(`shifts?driver_id=eq.${driverId}&ended_at=is.null&order=started_at.desc&limit=1&select=started_at`)]);
+ const [rows,shifts,events,presence]=await Promise.all([select(`offers?driver_id=eq.${driverId}&captured_at=gte.${encodeURIComponent(since)}&order=captured_at.desc&limit=100&select=id,payout,eta_minutes,state,captured_at,lat,lng,final_payout`),select(`shifts?driver_id=eq.${driverId}&ended_at=is.null&order=started_at.desc&limit=1&select=started_at`),select(`offer_events?driver_id=eq.${driverId}&captured_at=gte.${encodeURIComponent(since)}&limit=2000&select=*`),select(`presence?driver_id=eq.${driverId}&captured_at=gte.${encodeURIComponent(since)}&limit=2000&select=*`)]);
  const start=Date.parse(shifts[0]?.started_at),gps=readGPS(body);
  const shiftRows=rows.filter(o=>Date.parse(o.captured_at)>=start);
  const local=shiftRows.filter(o=>gps.lat!=null&&o.lat!=null&&o.lng!=null&&Math.hypot((o.lat-gps.lat)*69,(o.lng-gps.lng)*57)<.5&&Number(o.payout)>0&&Number(o.eta_minutes)>0);
  const elapsed=Number.isFinite(start)?(now-start)/60000:null;
- // Online exposure includes busy time: deliberately conservative until availability intervals are measured.
- const expectedWaitMinutes=elapsed!=null&&local.length>=3?elapsed/local.length:null;
- context={alternatives:local.filter(o=>Number(o.payout)/Number(o.eta_minutes)>Number(parsed.payout)/Number(parsed.etaMinutes)).map(o=>({payout:o.payout,eta_minutes:o.eta_minutes})),expectedWaitMinutes,elapsedMinutes:elapsed,earned:shiftRows.filter(o=>['delivered','completed'].includes(o.state)).reduce((n,o)=>n+Number(o.final_payout??o.payout),0),localSamples:local.length,exposureBasis:'shift online minutes; conservative proxy',destinationKnown:false};
+ // Use the shared availability model; never substitute total shift time.
+ const model=buildDispatchModel({offers:rows,events,presence,shifts,now,vehicle:body.vehicle||'ebike'});
+ const zone=dispatchZone(gps.lat,gps.lng),block=dispatchBlock(now);
+ const estimate=model.zones.find(z=>z.zone===zone&&z.block===block);
+ const expectedWaitMinutes=estimate?.sampled&&estimate.rate>0?1/estimate.rate:null;
+ context={alternatives:local.filter(o=>Number(o.payout)/Number(o.eta_minutes)>Number(parsed.payout)/Number(parsed.etaMinutes)).map(o=>({payout:o.payout,eta_minutes:o.eta_minutes})),expectedWaitMinutes,elapsedMinutes:elapsed,earned:shiftRows.filter(o=>['delivered','completed'].includes(o.state)).reduce((n,o)=>n+Number(o.final_payout??o.payout),0),localSamples:local.length,exposureBasis:'dispatch availability model; weighted observed and inferred exposure',verifiedAvailableMinutes:model.verifiedAvailableMinutes,localConfidence:estimate?.confidence??0,destinationKnown:false};
  }catch{context.dataUnavailable=true}
  const calc=simpleDecision(parsed,{...body,optimizerContext:context},process.env.TARGET_DPH);
  if(!calc)return res.status(422).json({ok:false,persisted:false,error:'Unreadable payout or duration',screen});

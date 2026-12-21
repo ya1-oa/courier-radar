@@ -1,3 +1,4 @@
+import {evaluate} from '../lib-intelligence.js';
 import { cors, requireToken, dbConfigured, select, upsert, insert, patch, bodyOf } from './_shared.js';
 
 const defaults={vehicle:'ebike',target_dph:35,speed_low_mph:12,speed_mid_mph:16,speed_high_mph:20,active_speed_level:'high',service_overhead_minutes:4.5,acceptance_rate_current:null,acceptance_rate_floor:30};
@@ -18,6 +19,7 @@ export default async function handler(req,res){
   const driverId=requireToken(req,res); if(!driverId)return;
   if(!dbConfigured())return res.status(503).json({error:'Supabase is not configured'});
   try{
+    if(req.method==='GET'&&req.query?.resource==='intelligence')return res.status(200).json(await evaluate(driverId));
     if(String(req.query?.resource||'')==='dispatch'){
       if(req.method==='GET'){const rows=await select('driver_settings?driver_id=eq.'+driverId+'&limit=1&select=dispatch_policy');return res.status(200).json({policy:rows?.[0]?.dispatch_policy||{}})}
       if(req.method==='POST'){

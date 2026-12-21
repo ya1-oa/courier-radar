@@ -37,9 +37,8 @@ function offerEconomics(o){const gross=effectiveDph(o),miles=Number(o?.miles)||0
 function replacementEconomics(){const now=new Date(),block=blockFor(now),base=signalOffers().filter(o=>Number(o.payout)>0&&Number(o.eta_minutes)>0),cell=signalOffers()[0]?.market_cell||signalOffers()[0]?.dropoff_market_cell||null,near=o=>position&&Number.isFinite(Number(o.lat))&&Number.isFinite(Number(o.lng))?geoMiles(position.lat,position.lng,Number(o.lat),Number(o.lng))<=1.25:false,sameBlock=o=>String(o.time_block||'').toUpperCase()===block,sameCell=o=>cell&&(o.market_cell===cell||o.dropoff_market_cell===cell);let sample=base.filter(o=>minsSince(o.captured_at)<=14*24*60&&(sameCell(o)||near(o))&&sameBlock(o));let scope='LOCAL + TIME';if(sample.length<4){sample=base.filter(o=>minsSince(o.captured_at)<=7*24*60&&(sameCell(o)||near(o)));scope='LOCAL'}if(sample.length<4){sample=recent(180).filter(o=>Number(o.payout)>0&&Number(o.eta_minutes)>0);scope='RECENT'}sample=sample.sort((a,b)=>new Date(b.captured_at)-new Date(a.captured_at)).slice(0,40);const gaps=sample.slice(0,-1).map((o,i)=>Math.abs(new Date(o.captured_at)-new Date(sample[i+1].captured_at))/60000).filter(x=>x>.15&&x<45),planWait=Number(zoneChoice()?.expectedWaitMinutes||startPlan?.expectedWaitMinutes||startPlan?.recommendedLocal?.expectedWaitMinutes),wait=median(gaps)??(Number.isFinite(planWait)&&planWait>0?planWait:8),payout=median(sample.map(o=>Number(o.payout)))??7.5,eta=median(sample.map(o=>Number(o.eta_minutes)))??18,waitDph=payout/Math.max(1,wait+eta)*60,confidence=Math.min(1,sample.length/12);return{wait,payout,eta,waitDph,n:sample.length,scope,confidence,cell,block}}
 function decisionForOffer(o){
  const rate=Number(o?.payout)>0&&Number(o?.eta_minutes)>0?60*Number(o.payout)/Number(o.eta_minutes):null;
- const ar=riderSettings.acceptance_rate_current==null?null:Number(riderSettings.acceptance_rate_current),base=Math.max(1,Number(riderSettings.target_dph)||35)*.8,floor=ar!==null&&ar<=Number(riderSettings.acceptance_rate_floor??30)+1?Math.min(base,20):base;
- const verdict=rate==null?'CHECK':rate>=floor?'TAKE':'SKIP';
- return {verdict,rate,cashReason:rate==null?'Check payout and duration.':money(rate)+'/hr · '+money(floor)+'/hr floor',cashFirst:true};
+ const logged=(statsData?.offerDecisions||[]).find(x=>x.evidence?.offerId===o?.id);
+ return {verdict:rate==null?'CHECK':logged?.action||'CHECK',rate,cashReason:logged?.reason||(rate==null?'Check payout and duration.':'Awaiting live evaluation · '+money(rate)+'/hr advertised'),cashFirst:true};
 }
 function median(arr){const a=arr.filter(Number.isFinite).sort((x,y)=>x-y);if(!a.length)return null;const m=Math.floor(a.length/2);return a.length%2?a[m]:(a[m-1]+a[m])/2}
 function allCells(){return [...(network.market?.length?network.market:network.personal||[])]}
@@ -60,7 +59,7 @@ function recommendation(){
 async function quietReview(){
  const s=shift();if(!s||idleState().busy||quietRunning)return;
  if(quietShift!==s.startedAt){quietShift=s.startedAt;quietChecked=0;quietPlan=null;quietVisited=new Set();}
- const now=Date.now();if(now-quietChecked<600000||scanInFlight)return;
+ const now=Date.now();if(now-quietChecked<60000||scanInFlight)return;
  const first=!quietChecked;quietRunning=true;
  try{
  const previousPlanAt=startPlanAt;await refreshStartPlan(true);

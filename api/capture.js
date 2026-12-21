@@ -1,5 +1,5 @@
 import { inspectUberScreen } from '../lib-screen.js';
-import { cors, requireToken, dbConfigured, bodyOf, radarOrder, select, readGPS, acceptanceFloor } from './_shared.js';
+import { cors, requireToken, dbConfigured, bodyOf, radarOrder, select, insert, readGPS, acceptanceFloor } from './_shared.js';
 
 export function simpleDecision(parsed,body={},target=35){
  const payout=Number(parsed.payout), minutes=Number(parsed.etaMinutes);
@@ -9,10 +9,12 @@ export function simpleDecision(parsed,body={},target=35){
  const acceptanceRate=Number.isFinite(ar)&&ar>=0&&ar<=100?ar:null;
  const counted=body.countsTowardAcceptanceRate!==false,minimumAcceptanceRate=acceptanceFloor(body.acceptanceRateFloor);
  const protect=counted&&acceptanceRate!==null&&acceptanceRate<=minimumAcceptanceRate+1;
- const baseFloor=Number((Math.max(1,Number(target)||35)*.8).toFixed(2));
- const floor=protect?Math.min(baseFloor,20):baseFloor;
- const verdict=rate.dollarsPerHour>=floor?'TAKE':'SKIP';
- const decision={verdict,action:verdict==='TAKE'?'TAKE':'DECLINE',acceptanceRate,minimumAcceptanceRate,countsTowardAcceptanceRate:counted,protected:protect,floor,reason:(rate.dollarsPerHour>=floor?'Offer meets hourly floor.':'Offer below hourly floor.')+(protect?` Acceptance rate near/below ${minimumAcceptanceRate}%; reduced floor, not forced acceptance.`:''),requiresManualSafetyCheck:true};
+ const c=body.optimizerContext||{}, alternatives=c.alternatives||[];
+ // Compare a renewal-cycle alternative with the immediate offer, not a target wage.
+ const wait=Number(c.expectedWaitMinutes), known=Number.isFinite(wait)&&wait>=0&&alternatives.length>=3;
+ const alternativeRate=known?alternatives.reduce((sum,o)=>sum+Number(o.payout),0)*60/(alternatives.reduce((sum,o)=>sum+Number(o.eta_minutes),0)+wait*alternatives.length):null;
+ const verdict=!protect&&known&&alternativeRate>rate.dollarsPerHour*1.15?'SKIP':'TAKE';
+ const decision={verdict,action:verdict==='TAKE'?'TAKE':'DECLINE',acceptanceRate,minimumAcceptanceRate,countsTowardAcceptanceRate:counted,protected:protect,floor:null,reason:verdict==='SKIP'?'Observed alternative cycle exceeds this offer by 15% or more.':known?'Immediate offer competitive with observed waiting alternative.':'No reliable superior waiting alternative; prefer productive time.',requiresManualSafetyCheck:true,model:'renewal-v1',alternativeRate,context:c};
  return {rate,decision};
 }
 
@@ -31,14 +33,29 @@ export default async function handler(req,res){
    catch(error){return res.status(503).json({ok:false,persisted:false,error:'Order update was not confirmed; retry in Radar.'});}
  }
  if(screen.kind!=='offer')return res.status(422).json({ok:false,persisted:false,error:'No readable offer; scan the Uber offer or use Radar Next.',screen});
- const parsed=screen.parsed,calc=simpleDecision(parsed,body,process.env.TARGET_DPH);
+ const parsed=screen.parsed;
+ let context={alternatives:[],expectedWaitMinutes:null};
+ try{
+ const now=Date.now(), since=new Date(now-3*3600000).toISOString();
+ const [rows,shifts]=await Promise.all([select(`offers?driver_id=eq.${driverId}&captured_at=gte.${encodeURIComponent(since)}&order=captured_at.desc&limit=100&select=id,payout,eta_minutes,state,captured_at,lat,lng,final_payout`),select(`shifts?driver_id=eq.${driverId}&ended_at=is.null&order=started_at.desc&limit=1&select=started_at`)]);
+ const start=Date.parse(shifts[0]?.started_at),gps=readGPS(body);
+ const shiftRows=rows.filter(o=>Date.parse(o.captured_at)>=start);
+ const local=shiftRows.filter(o=>gps.lat!=null&&o.lat!=null&&o.lng!=null&&Math.hypot((o.lat-gps.lat)*69,(o.lng-gps.lng)*57)<.5&&Number(o.payout)>0&&Number(o.eta_minutes)>0);
+ const elapsed=Number.isFinite(start)?(now-start)/60000:null;
+ // Online exposure includes busy time: deliberately conservative until availability intervals are measured.
+ const expectedWaitMinutes=elapsed!=null&&local.length>=3?elapsed/local.length:null;
+ context={alternatives:local.filter(o=>Number(o.payout)/Number(o.eta_minutes)>Number(parsed.payout)/Number(parsed.etaMinutes)).map(o=>({payout:o.payout,eta_minutes:o.eta_minutes})),expectedWaitMinutes,elapsedMinutes:elapsed,earned:shiftRows.filter(o=>['delivered','completed'].includes(o.state)).reduce((n,o)=>n+Number(o.final_payout??o.payout),0),localSamples:local.length,exposureBasis:'shift online minutes; conservative proxy',destinationKnown:false};
+ }catch{context.dataUnavailable=true}
+ const calc=simpleDecision(parsed,{...body,optimizerContext:context},process.env.TARGET_DPH);
  if(!calc)return res.status(422).json({ok:false,persisted:false,error:'Unreadable payout or duration',screen});
  const {rate,decision}=calc,response={ok:true,verdict:decision.verdict,action:decision.action,decision,acceptanceRate:decision.acceptanceRate,parsed,rate,uberRate:rate,uberEtaMinutes:parsed.etaMinutes,offerKind:parsed.offerKind,stackCount:parsed.stackCount};
  try{
    if(!dbConfigured())throw new Error('Database unavailable');
    const result=await radarOrder(driverId,'capture',{...readGPS(body),raw_text:parsed.rawText,payout:parsed.payout,miles:parsed.miles,eta_minutes:parsed.etaMinutes,merchant:parsed.merchant,is_shop:parsed.isShop,item_count:parsed.itemCount,parser_confidence:parsed.confidence,vehicle:body.vehicle||'ebike',offer_kind:parsed.offerKind,stack_count:parsed.stackCount});
    if(result.error||!result.persisted)throw new Error('No persistence confirmation');
-   return res.status(200).json({...response,...result,gpsReceived:Object.keys(readGPS(body)).length===2});
+   let decisionLogged=false;
+   try{await insert('recommendation_logs',{driver_id:driverId,context:'offer_evaluation',action:decision.verdict,reason:decision.reason,origin_lat:readGPS(body).lat??null,origin_lng:readGPS(body).lng??null,evidence:{...decision,offerId:result.id,payout:parsed.payout,etaMinutes:parsed.etaMinutes}});decisionLogged=true}catch{}
+   return res.status(200).json({...response,...result,decisionLogged,gpsReceived:Object.keys(readGPS(body)).length===2});
  }catch(error){
    return res.status(503).json({...response,ok:false,persisted:false,error:'Offer calculated but NOT SAVED. Retry the scan.'});
  }

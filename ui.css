@@ -247,7 +247,8 @@ body:not(.has-actionable-offer) .live-map-view.active .order-drawer:not([open]){
  overflow-wrap:anywhere;font-variant-numeric:tabular-nums
 }
 @media(max-width:430px){
- .live-map-view.active .live-money-bar{
+ .live-map-view.active .live-money-bar,
+ .live-map-view.active .radar-stage:has(.order-drawer.active-delivery) .live-money-bar{
   grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)!important
  }
  .live-map-view.active .live-money-bar .money-primary b{

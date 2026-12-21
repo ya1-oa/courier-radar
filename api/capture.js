@@ -22,6 +22,11 @@ export default async function handler(req,res){
  cors(res); if(req.method==='OPTIONS')return res.status(204).end(); if(req.method!=='POST')return res.status(405).json({error:'POST only'});
  const driverId=requireToken(req,res);if(!driverId)return;
  const body=await bodyOf(req),screen=inspectUberScreen(body.text||body.rawText||'');
+ const raw=String(body.text||body.rawText||'');
+ if(body.heatmap===true||(screen.kind!=='offer'&&/finding trips|finding deliveries|you're online/i.test(raw)&&/\b(?:cafe|kitchen|restaurant|grill|pizza|subs|sushi|burger)\b/i.test(raw))){
+  const gps=readGPS(body);
+  try{await insert('recommendation_logs',{driver_id:driverId,context:'heatmap_observation',action:'EXPLORE',reason:'Uber heatmap OCR received; colour and pin coordinates unverified',origin_lat:gps.lat??null,origin_lng:gps.lng??null,evidence:{rawText:raw.slice(0,12000),capturedAt:new Date().toISOString(),source:'user screenshot OCR',colourVerified:false}});return res.status(200).json({ok:true,persisted:true,kind:'heatmap',label:'HEATMAP SAVED',requiresVisualAnalysis:true})}catch{return res.status(503).json({ok:false,persisted:false,error:'Heatmap not saved'})}
+ }
  const explicit=String(body.state||body.event||body.action||'').toLowerCase();
  const action=explicit&&['next','accept','accepted','skip','decline','rejected','finish','finished','delivered','cancelled'].includes(explicit)?explicit:screen.kind==='lifecycle'?(screen.stage==='delivered'?'delivered':'accepted'):null;
  if(action){

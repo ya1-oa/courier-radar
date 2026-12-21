@@ -82,3 +82,14 @@ export function zoneFor(lat, lng) {
 function haversine(lat1,lon1,lat2,lon2){const r=3958.8,p1=lat1*Math.PI/180,p2=lat2*Math.PI/180,dp=(lat2-lat1)*Math.PI/180,dl=(lon2-lon1)*Math.PI/180,a=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;return 2*r*Math.asin(Math.sqrt(a));}
 
 export async function radarOrder(driverId,action,offer={},id=null){return sbFetch('rpc/radar_order',{method:'POST',body:JSON.stringify({p_driver:driverId,p_action:action,p_offer:offer,p_id:id})});}
+
+// iOS Shortcuts may serialise coordinate dictionary values as text. Never coerce null/blank to zero.
+export function readGPS(body={},now=Date.now()){
+ const value=v=>typeof v==='number'?v:typeof v==='string'&&v.trim()!==''?Number(v):NaN;
+ const lat=value(body.lat??body.latitude??body.location?.latitude??body.location?.lat),lng=value(body.lng??body.longitude??body.location?.longitude??body.location?.lng);
+ if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180||(lat===0&&lng===0))return {};
+ const stamp=body.capturedAt??body.captured_at??body.location?.capturedAt;
+ if(stamp!=null){const t=typeof stamp==='number'||/^\d{13}$/.test(String(stamp))?Number(stamp):Date.parse(stamp);if(!Number.isFinite(t)||t>now+10000||t<now-120000)return {};}
+ return {lat,lng};
+}
+export function acceptanceFloor(value){const n=value==null||value===''?30:Number(value);return Number.isFinite(n)&&n>=0&&n<=100?n:30;}

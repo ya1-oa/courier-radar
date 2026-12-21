@@ -1,5 +1,5 @@
 import { inspectUberScreen } from '../lib-screen.js';
-import { cors, requireToken, dbConfigured, bodyOf, radarOrder, select, insert, readGPS, acceptanceFloor } from './_shared.js';
+import { cors, requireToken, dbConfigured, bodyOf, radarOrder, select, insert, patch, readGPS, acceptanceFloor } from './_shared.js';
 
 export function simpleDecision(parsed,body={},target=35){
  const payout=Number(parsed.payout), minutes=Number(parsed.etaMinutes);
@@ -53,9 +53,12 @@ export default async function handler(req,res){
    if(!dbConfigured())throw new Error('Database unavailable');
    const result=await radarOrder(driverId,'capture',{...readGPS(body),raw_text:parsed.rawText,payout:parsed.payout,miles:parsed.miles,eta_minutes:parsed.etaMinutes,merchant:parsed.merchant,is_shop:parsed.isShop,item_count:parsed.itemCount,parser_confidence:parsed.confidence,vehicle:body.vehicle||'ebike',offer_kind:parsed.offerKind,stack_count:parsed.stackCount});
    if(result.error||!result.persisted)throw new Error('No persistence confirmation');
+   let destinationSaved=false;
+   const destination=String(body.destinationText||parsed.destinationText||'').trim();
+   if(destination){try{await patch(`offers?id=eq.${result.id}&driver_id=eq.${driverId}`,{dropoff_text:destination});destinationSaved=true}catch(error){console.error('Destination persistence failed',error.message)}}
    let decisionLogged=false;
    try{await insert('recommendation_logs',{driver_id:driverId,context:'offer_evaluation',action:decision.verdict,reason:decision.reason,origin_lat:readGPS(body).lat??null,origin_lng:readGPS(body).lng??null,evidence:{...decision,offerId:result.id,payout:parsed.payout,etaMinutes:parsed.etaMinutes}});decisionLogged=true}catch{}
-   return res.status(200).json({...response,...result,decisionLogged,gpsReceived:Object.keys(readGPS(body)).length===2});
+   return res.status(200).json({...response,...result,destinationSaved,destinationText:destination||null,decisionLogged,gpsReceived:Object.keys(readGPS(body)).length===2});
  }catch(error){
    return res.status(503).json({...response,ok:false,persisted:false,error:'Offer calculated but NOT SAVED. Retry the scan.'});
  }

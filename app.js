@@ -52,6 +52,7 @@ function recommendation(){
  const s=shift(),work=idleState(),hold={advice:'WAIT',reason:'No verified relocation advantage · '+recent(30).length+' captured offers in the last 30 min',radius:'HOLD POSITION',confidence:'LEARNING'};
  if(!s)return {...hold,advice:'START SHIFT'};
  if(work.busy)return {...hold,advice:'ON DELIVERY'};
+ if(liveMatrix?.action==='SCAN_HEATMAP'&&Date.now()-matrixAt<90000)return {...hold,advice:'SCAN HEATMAP',reason:'Capture Uber heatmap · '+(liveMatrix.evidence?.requiredRate==null?'goal pace unavailable':money(liveMatrix.evidence.requiredRate)+'/h needed'),confidence:'NEEDS OBSERVATION'};
  if(!position||Date.now()-Number(position.capturedAt||0)>360000||quietShift!==s.startedAt)return hold;
  if(quietPlan?.target&&geoMiles(position.lat,position.lng,quietPlan.target.lat,quietPlan.target.lng)<=.15)return hold;
  if(!quietPlan?.target&&(!startPlan?.microPosition?.current||startPlan.microPosition.current.exposureHours<.5||startPlan.decision==='INSUFFICIENT_DATA'))return {...hold,advice:'SCAN HEATMAP',reason:'Local demand unknown. Open Uber heatmap and run your screenshot Shortcut.',confidence:'NEEDS OBSERVATION'};
@@ -159,12 +160,13 @@ function renderStartPlan(){
  if($('startPlanReason'))$('startPlanReason').textContent=rec.reason+(rec.target?' '+rec.target.miles+' miles travel.':'')+' Restaurant density alone does not create MOVE instructions.';
  $('pocketWhy')?.classList.add('hidden');
 }
-let lastFeedSync=0,feedSyncError='';
+let lastFeedSync=0,feedSyncError='',liveMatrix=null,matrixAt=0,matrixBusy=false;
+async function refreshMatrix(){if(matrixBusy||!token()||Date.now()-matrixAt<55000)return;matrixBusy=true;try{liveMatrix=await api('/api/settings?resource=intelligence');matrixAt=Date.now();renderIdleCommand();}catch(e){console.error('Matrix unavailable',e)}finally{matrixBusy=false}}
 async function refreshData(){
  if(!token()){render();return;}
  try{
   // Earnings/feed are core. Never let optional heatmap/cluster calls blank the dashboard.
-  const f=await api('/api/feed?hours=168');if(!Array.isArray(f.offers)||f.configured===false)throw Error('Feed unavailable');offers=f.offers;lastFeedSync=Date.now();feedSyncError='';const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Los_Angeles'});const completed=offers.filter(o=>['delivered','completed'].includes(o.state)&&new Date(o.captured_at).toLocaleDateString('en-CA',{timeZone:'America/Los_Angeles'})===today);const captured=completed.reduce((n,o)=>n+Number(o.final_payout??o.payout??0),0);statsData={...statsData,todayCapturedEarnings:captured,todayEarnings:captured,todayOrders:completed.length};for(const id of ['todayEarned','statsTodayEarned','historyTodayTotal'])if($(id))$(id).textContent=money(captured);try{renderActiveDelivery()}catch(e){console.error(e)}
+  refreshMatrix();const f=await api('/api/feed?hours=168');if(!Array.isArray(f.offers)||f.configured===false)throw Error('Feed unavailable');offers=f.offers;lastFeedSync=Date.now();feedSyncError='';const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Los_Angeles'});const completed=offers.filter(o=>['delivered','completed'].includes(o.state)&&new Date(o.captured_at).toLocaleDateString('en-CA',{timeZone:'America/Los_Angeles'})===today);const captured=completed.reduce((n,o)=>n+Number(o.final_payout??o.payout??0),0);statsData={...statsData,todayCapturedEarnings:captured,todayEarnings:captured,todayOrders:completed.length};for(const id of ['todayEarned','statsTodayEarned','historyTodayTotal'])if($(id))$(id).textContent=money(captured);try{renderActiveDelivery()}catch(e){console.error(e)}
   const st=await api('/api/stats').catch(e=>{console.error('Stats unavailable',e);return null});if(st)statsData={...st,todayEarnings:st.todayCapturedEarnings??captured};if(st?.activeShift)saveShift({startedAt:st.activeShift.started_at});
   render();renderStats();
   render();renderStats();

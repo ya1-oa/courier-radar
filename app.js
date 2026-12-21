@@ -54,6 +54,7 @@ function recommendation(){
  if(work.busy)return {...hold,advice:'ON DELIVERY'};
  if(!position||Date.now()-Number(position.capturedAt||0)>360000||quietShift!==s.startedAt)return hold;
  if(quietPlan?.target&&geoMiles(position.lat,position.lng,quietPlan.target.lat,quietPlan.target.lng)<=.15)return hold;
+ if(!quietPlan?.target&&(!startPlan?.microPosition?.current||startPlan.microPosition.current.exposureHours<.5||startPlan.decision==='INSUFFICIENT_DATA'))return {...hold,advice:'SCAN HEATMAP',reason:'Local demand unknown. Open Uber heatmap and run your screenshot Shortcut.',confidence:'NEEDS OBSERVATION'};
  return quietPlan||hold;
 }
 async function quietReview(){

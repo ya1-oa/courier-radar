@@ -14,11 +14,15 @@ export function parseOfferText(rawText = '') {
   const text = String(rawText || '').replace(/\r/g, '');
   const lines = text.split('\n').map(s => s.trim()).filter(Boolean);
   const payouts = [...text.matchAll(MONEY)].map(m => Number(m[1])).filter(n => Number.isFinite(n) && n > 0 && n < 500);
-  const payout = payouts.length ? Math.max(...payouts) : null;
+  const incremental = text.match(/\+\s*\$\s*(\d+(?:\.\d{1,2})?)/i);
+  const uniquePayouts = [...new Set(payouts)];
+  const payout = incremental ? Number(incremental[1]) : uniquePayouts.length === 1 ? uniquePayouts[0] : null;
   const milesMatch = text.match(MILES);
   const miles = milesMatch ? Number(milesMatch[1]) : null;
   const minuteMatches = [...text.matchAll(new RegExp(MINUTES.source, 'gi'))].map(m => Number(m[1])).filter(n => Number.isFinite(n) && n > 0 && n < 240);
-  const etaMinutes = minuteMatches.length ? Math.min(...minuteMatches) : null;
+  const totalDuration = text.match(/\b(\d+)\s*(?:min|mins|minutes?)\b[^\n]*\btotal\b/i);
+  const uniqueMinutes = [...new Set(minuteMatches)];
+  const etaMinutes = totalDuration ? Number(totalDuration[1]) : uniqueMinutes.length === 1 ? uniqueMinutes[0] : null;
   const isShop = /shop\s*&?\s*pay|shopping|\b\d+\s+items?\b/i.test(text);
   const itemMatch = text.match(/\b(\d+)\s+items?\b/i);
   const itemCount = itemMatch ? Number(itemMatch[1]) : null;

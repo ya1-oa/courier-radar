@@ -25,6 +25,10 @@
     {
       "source": "/api/coach",
       "destination": "/api/shift?resource=coach"
+    },
+    {
+      "source": "/terminal",
+      "destination": "/terminal.html"
     }
   ],
   "functions": {

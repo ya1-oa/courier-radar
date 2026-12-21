@@ -68,14 +68,17 @@ async function quietReview(){
  quietChecked=now;
  const elapsed=(now-Date.parse(s.startedAt))/3600000,earned=Number(statsData?.shiftEarnings||0),pace=Number(riderSettings.target_dph||25),idle=Number(idleState().minutes||0);
  quietPlan={advice:'WAIT',reason:'Stay available',radius:'HOLD POSITION',confidence:'LEARNING'};
+ const micro=startPlan.microPosition,here=micro?.current,m= micro?.recommended;
+ if(here){quietPlan.reason=here.exposureHours>=.5?here.qualified+' qualified offers / '+here.exposureHours.toFixed(1)+' measured hours here · '+Math.round(here.next5Probability*100)+'% next 5 min (model)':'Insufficient GPS exposure here · '+recent(30).length+' offers in last 30 min';}
+ if(idle>=10&&m){quietPlan={advice:'REPOSITION',reason:'Measured micro-position advantage '+money(m.gain)+'/next hour',radius:Math.round(m.distanceMiles*1609)+' m',confidence:'PERSONAL HISTORY',target:{lat:m.lat,lng:m.lng,zone:m.name,miles:m.distanceMiles,advantage:m.gain}};render();renderMap();logRecommendation('micro_position');return;}
  const c=startPlan.recommended;
  if((first||idle>=30)&&!(elapsed>=.5&&earned/elapsed>=pace)&&startPlan.decision==='MOVE'&&Number(startPlan.moveGainDollarsNextHour)>2&&c?.distanceMiles<=2.5&&c.distanceMiles>.35){
  quietPlan={advice:'MOVE',reason:'Estimated next-hour gain '+money(startPlan.moveGainDollarsNextHour),radius:c.distanceMiles+' mi',confidence:'MEASURED HISTORY',target:{lat:c.lat,lng:c.lng,zone:c.waitAt?.name||c.names?.[0]||'Restaurant cluster',miles:c.distanceMiles}};
  }else if((idle>=10)&&!(elapsed>=.5&&earned/elapsed>=pace)&&startPlan.decision==='INSUFFICIENT_DATA'){
- const candidate=(startPlan.localCandidates||[]).filter(x=>x.distanceMiles>=.08&&x.distanceMiles<=.35&&Number(x.uberObservedRestaurantCount||0)>0&&!quietVisited.has(x.lat+','+x.lng)).sort((a,b)=>Number(b.confirmedPickupRestaurantCount||0)-Number(a.confirmedPickupRestaurantCount||0)||a.distanceMiles-b.distanceMiles)[0];
- if(candidate){quietVisited.add(candidate.lat+','+candidate.lng);quietPlan={advice:'EXPLORE',reason:'Short reposition to historically Uber-observed restaurant pocket · live demand unknown',radius:candidate.distanceMiles+' mi',confidence:'EXPLORATION',target:{lat:candidate.lat,lng:candidate.lng,zone:candidate.waitAt?.name||candidate.names?.[0]||'Restaurant cluster',miles:candidate.distanceMiles}};}
+ const candidate=(micro?.candidates||[]).filter(x=>x.distanceMiles>=.08&&x.distanceMiles<=.35&&!quietVisited.has(x.lat+','+x.lng)).sort((a,b)=>b.qualified-a.qualified||a.distanceMiles-b.distanceMiles)[0];
+ if(candidate){quietVisited.add(candidate.lat+','+candidate.lng);quietPlan={advice:'EXPLORE',reason:'Short reposition to historically Uber-observed restaurant pocket · live demand unknown',radius:candidate.distanceMiles+' mi',confidence:'EXPLORATION',target:{lat:candidate.lat,lng:candidate.lng,zone:candidate.name||'Observed restaurant pocket',miles:candidate.distanceMiles}};}
  }
- renderMap();renderStartPlan();if(quietPlan.target)logRecommendation('scheduled_review');
+ render();renderMap();renderStartPlan();if(quietPlan.target)logRecommendation('scheduled_review');
  }finally{quietRunning=false}
 }
 function renderIdleCommand(){

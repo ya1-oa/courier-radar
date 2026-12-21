@@ -1,4 +1,4 @@
-const CACHE='courier-radar-v55-gps-integrity';
+const CACHE='courier-radar-v56-feed-recovery';
 const STATIC=['/','/styles.css','/app.js','/map.js','/lib-network.js','/lib-dispatch.js','/lib-screen.js','/ui.css','/manifest.webmanifest','/icon.svg'];
 
 self.addEventListener('install',event=>{
@@ -18,7 +18,7 @@ self.addEventListener('fetch',event=>{
   event.respondWith(
     fetch(event.request)
       .then(response=>{
-        const copy=response.clone();
+        if(!response.ok)return response;const copy=response.clone();
         caches.open(CACHE).then(cache=>cache.put(event.request,copy));
         return response;
       })

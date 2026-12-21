@@ -167,3 +167,18 @@ This file is append-only. Every major implementation pass must add an entry desc
 - Offer economics = payout / Uber ETA × 60; no reposition, merchant, idle or return penalties. Default $28/hour floor, reduced to $20 near the existing 60% AR target; manual choice always wins.
 - Dashboard distinguishes all scanned-offer estimated hourly rate, completed estimated hourly rate, and actual tracked online hourly rate. Existing historical records are preserved.
 - Database migration: supabase/migrations/20261219_simple_radar_orders.sql. Production iPhone shortcut smoke test still required.
+
+
+## v55 — GPS and operational integrity
+**Status: targeted tests passed; production deployment confirmed for f180538; genuine device roundtrip remains a release gate.**
+
+- Browser requests a fresh device fix before scanning and Accept/Finished. Presence uses device acquisition timestamp, rejects invalid/stale fixes, and no longer reports missing database as success.
+- Shortcut accepts numeric coordinate strings and latitude/longitude aliases; sends GPS receipt status separately from successful order persistence. Missing GPS stays unknown.
+- Shift start/end only update local state after confirmed server acknowledgement; heartbeat resumes during an active shift.
+- Acceptance protection uses configured floor (30% default) rather than 60%; no forced acceptance.
+- Supabase migration 20261221092630_preserve_radar_order_gps records the deployed RPC definition, including atomic GPS storage for offers and lifecycle events.
+- Five focused Node tests passed; database rollback test reused a real measured presence fix and checked scan/accept/finish coordinate roundtrip; no test records persisted.
+- Reporting sends a coverage-limited email even if a source has no records; a manual email send was verified in Primary Gmail. Full dashboard source coverage is not established.
+
+### iPhone verification
+Keep the existing Back Tap and capture workflow. In Shortcuts, immediately before the HTTP request, use Get Current Location, Get Details of Locations (Latitude and Longitude), and include numeric or numeric-text `lat`, `lng` in the JSON dictionary sent to the existing capture/action endpoint. Optional `capturedAt` must be acquisition time (ISO timestamp or epoch milliseconds). Do not use a saved address or coordinates. No extra pickup step. If the shortcut sends only OCR, GPS cannot be generated on the server. Reopen installed Radar on the phone after deployment, allow Precise Location while using it, start a shift, and carry out a genuine offer → Accept → Finished cycle. The web app cannot guarantee iOS background GPS when suspended.

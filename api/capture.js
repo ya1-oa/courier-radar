@@ -25,7 +25,7 @@ export default async function handler(req,res){
  if(action){
    if(!dbConfigured())return res.status(503).json({ok:false,persisted:false,error:'Database unavailable'});
    try{let chosen=action,id=body.offerId||body.id||null;
-   if(action==='next'&&!id){const rows=await select('offers?driver_id=eq.'+driverId+'&order=captured_at.desc&limit=1&select=id,state,captured_at');const last=rows?.[0];if(!last||last.state!=='observed'||Date.now()-Date.parse(last.captured_at)>60000)return res.status(200).json({ok:true,updated:false,label:'NO FRESH OFFER',reason:'Use explicit Finished or Skip; old offers are never accepted by Next.'});id=last.id;chosen='accepted';}
+   if(action==='next'&&!id){const rows=await select('offers?driver_id=eq.'+driverId+'&order=captured_at.desc&limit=1&select=id,state,captured_at');const last=rows?.[0];if(!last)return res.status(200).json({ok:true,updated:false,label:'NO ACTIVE ORDER'});if(['accepted','arrived','picked_up'].includes(last.state)){id=last.id;chosen='delivered';}else if(last.state==='observed'&&Date.now()-Date.parse(last.captured_at)<=60000){id=last.id;chosen='accepted';}else{return res.status(200).json({ok:true,updated:false,label:'NO FRESH OFFER',reason:'Expired offers remain in market history.'});}}
    const result=await radarOrder(driverId,chosen,readGPS(body),id);
    if(result.error)return res.status(409).json({ok:false,persisted:false,...result});
    return res.status(200).json({ok:true,updated:!result.duplicate,...result,gpsReceived:Object.keys(readGPS(body)).length===2,screen,label:result.state==='delivered'?'FINISHED':result.state==='accepted'?'ACCEPTED':String(result.state).toUpperCase()});}

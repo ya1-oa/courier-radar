@@ -114,6 +114,6 @@ export async function newest(path,limit=5000){
 }
 export const claimTick=ticket=>sbFetch('rpc/radar_claim_tick',{method:'POST',body:JSON.stringify({p_ticket:ticket})});
 export function receipt(result){
- const label=({accepted:'ACCEPTED',delivered:'FINISHED',completed:'FINISHED',rejected:'SKIPPED',cancelled:'CANCELLED'})[result.state]||String(result.state).toUpperCase();
+ const label=({accepted:'ACCEPTED',picked_up:'PICKED UP',delivered:'FINISHED',completed:'FINISHED',rejected:'SKIPPED',cancelled:'CANCELLED'})[result.state]||String(result.state).toUpperCase();
  return {...result,label,verdict:label,message:label,notification:label};
 }

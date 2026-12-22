@@ -36,6 +36,14 @@ export function periods(events,now){
  }
  return start!==null&&start<(end??now)?[{a:start,b:end??now}]:[];
 }
+// Accept to food in hand, and food in hand to finished. Null when the pickup tap is missing, undone, or tapped together with another step.
+export function pickupLegs(events){
+ const w=periods(events,NaN)[0];let picked=null;
+ for(const e of events){if(e.event==='picked_up')picked=e;if(e.event==='undo_picked_up'||e.event==='undo_accepted')picked=null}
+ if(!w||!Number.isFinite(w.b)||!picked)return null;
+ const t=Date.parse(picked.captured_at),pickup=(t-w.a)/60000,ride=(w.b-t)/60000;
+ return pickup>=2&&ride>=1&&w.b-w.a<=180*60000?{pickup,ride,lat:picked.lat??null,lng:picked.lng??null}:null;
+}
 export function unionMinutes(windows){
  let t=0,end=0;
  for(const w of windows.slice().sort((a,b)=>a.a-b.a)){

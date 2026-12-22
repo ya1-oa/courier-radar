@@ -190,6 +190,8 @@ body:has(.live-map-view.active){overflow:hidden}
  background:var(--signal)!important;color:#112015!important;border:1px solid var(--signal)!important;
  font-size:12px!important;font-weight:800;letter-spacing:.045em;box-shadow:none!important
 }
+.live-map-view.active .finish-order{grid-column:1/-1;min-height:44px;width:100%;margin:0;background:#10191e;font-size:13px}
+.live-map-view.active .finish-order[hidden]{display:none!important}
 .live-map-view.active .quick-next.hidden{display:none!important}
 .live-map-view.active .floating-shift{
  position:relative!important;grid-column:2;right:auto!important;bottom:auto!important;
@@ -293,3 +295,7 @@ body .live-map-view.active #todayEarned{font-size:clamp(16px,4.8vw,22px)!importa
 }
 @media(max-width:355px){.app-header .brand h1{font-size:17px}.app-header .status-online i{display:none}}
 .history-main b,.capture-offer-main b{white-space:normal;overflow-wrap:anywhere;text-overflow:clip}
+/* On a delivery the next step must be reachable. An older rule in styles.css hid the whole stack. */
+.live-map-view.active .radar-stage:has(.order-drawer.active-delivery) .live-bottom-stack{display:grid!important}
+.live-map-view.active .radar-stage:has(.order-drawer.active-delivery) .order-drawer.active-delivery{position:static!important;grid-column:1/-1;width:100%!important;max-height:min(34dvh,260px)!important;overflow:auto}
+body:has(.order-drawer.active-delivery) #receipt{top:calc(env(safe-area-inset-top) + 226px)!important;bottom:auto!important}

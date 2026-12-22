@@ -1,4 +1,4 @@
-import {workday,idleClock,periods,unionMinutes,finalTime} from '../lib-shift.js';
+import {workday,idleClock,periods,unionMinutes,finalTime,pickupLegs} from '../lib-shift.js';
 import { cors, requireToken, dbConfigured, select, newest } from './_shared.js';
 import { buildDispatchModel } from '../lib-dispatch.js';
 import { learnedMultipliers } from '../lib-review.js';
@@ -49,8 +49,8 @@ export default async function handler(req,res){
   const todayCompletedDph=todayActiveMinutes&&todayActiveSamples.length===todayCompleted.length?Number((60*todayOfferPayout/todayActiveMinutes).toFixed(2)):null;
   const todayPaidUtilization=todayOnlineMinutes&&todayActiveSamples.length?Math.min(1,todayActiveMinutes/todayOnlineMinutes):null;
   const idleMinutes=idleClock(active?.started_at,signalOffers,events,now).minutes??0;
-  const merchants=Object.create(null); for(const o of signalOffers){const k=o.merchant||'Unknown';const ev=byOffer.get(o.id)||[],arr=ev.find(e=>e.event==='arrived'),pick=ev.find(e=>e.event==='picked_up');const m=merchants[k]||={merchant:k,offers:0,completed:0,payout:0,waits:[]};m.offers++;if(['delivered','completed'].includes(o.state)){m.completed++;m.payout+=Number(o.final_payout??o.payout??0)}if(arr&&pick)m.waits.push(mins(arr.captured_at,pick.captured_at));merchants[k]=m}
-  const merchantStats=Object.values(merchants).map(m=>({...m,avgWaitMinutes:m.waits.length?Number((m.waits.reduce((a,b)=>a+b,0)/m.waits.length).toFixed(1)):null})).sort((a,b)=>b.offers-a.offers).slice(0,20);
+  const merchants=Object.create(null); for(const o of signalOffers){const k=o.merchant||'Unknown';const ev=byOffer.get(o.id)||[],arr=ev.find(e=>e.event==='arrived'),pick=ev.find(e=>e.event==='picked_up');const m=merchants[k]||={merchant:k,offers:0,completed:0,payout:0,waits:[],legs:[]};m.offers++;if(['delivered','completed'].includes(o.state)){m.completed++;m.payout+=Number(o.final_payout??o.payout??0)}if(arr&&pick)m.waits.push(mins(arr.captured_at,pick.captured_at));const leg=pickupLegs(ev);if(leg)m.legs.push(leg.pickup);merchants[k]=m}
+  const merchantStats=Object.values(merchants).map(({legs,...m})=>({...m,avgPickupMinutes:legs.length?Math.round(legs.reduce((a,b)=>a+b,0)/legs.length):null,avgWaitMinutes:m.waits.length?Number((m.waits.reduce((a,b)=>a+b,0)/m.waits.length).toFixed(1)):null})).sort((a,b)=>b.offers-a.offers).slice(0,20);
   // Counterfactual skip score. Only evaluate real, unique skip decisions.
   // Auto-passed stale captures and duplicate OCR captures of an order later taken are not decisions.
   const acceptedTime=o=>{const ev=byOffer.get(o.id)||[];return ev.find(e=>e.event==='accepted')?.captured_at||(['accepted','arrived','picked_up','delivered','completed'].includes(o.state)?o.captured_at:null)};

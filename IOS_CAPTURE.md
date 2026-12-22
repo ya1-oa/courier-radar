@@ -21,7 +21,7 @@ In **Shortcuts**, make **Radar Capture** with these actions, in this order:
 
 **What is automatic after triggering capture:** OCR parsing, deduplication within three minutes, TAKE/SKIP cash model, and lifecycle transitions that are explicitly visible on the screen. Confirmed lifecycle screenshot text is recorded as an inferred stage. A new distinct order after the old single delivery reached pickup can infer completion; this is recorded with a separate `inferred_delivery` event.
 
-**What still needs an action:** invoking the shortcut on the Uber screen. The web app cannot silently take screenshots or inspect the Uber Driver app in the background. Open the Uber screen for an offer, tap the back of the phone, and wait for the notification. When OCR misses a stage, use Radar’s **Next Stage** button (Accepted → Arrived → Picked up → Delivered). Never press Next Stage until the corresponding action actually happened in Uber.
+**What still needs an action:** invoking the shortcut on the Uber screen. The web app cannot silently take screenshots or inspect the Uber Driver app in the background. Open the Uber screen for an offer, tap the back of the phone, and wait for the notification. When OCR misses a stage, use the buttons in Radar: **Accept → Picked up → Finished**. If you forgot Picked up, tap **Forgot to tap? Finished**; the order then counts for total time only. The Shortcut’s `next` action is still accept, then finish.
 
 ## Screen examples
 

@@ -3,7 +3,7 @@
 import {idleTime,milesApart,located} from './lib-exposure.js';
 import {dispatchBlock} from './lib-dispatch.js';
 import {PRIOR_HOURS,PRIOR_OFFERS} from './lib-matrix.js';
-import {periods,workday,finished,working} from './lib-shift.js';
+import {periods,workday,finished,working,pickupLegs} from './lib-shift.js';
 import {marketCellFor} from './lib-network.js';
 const M=60000,DAY=86400000,at=o=>Date.parse(o.captured_at);
 export const SCHEMA='radar-features-1';
@@ -46,7 +46,7 @@ export function clean({offers,events,now}){
   if(minutes>180||minutes>4*o.eta_minutes){lifecycle.tooLong++;continue}
   // Durations inside a stack describe the batch, so they are kept out of the single-delivery target.
   if(o.offer_kind==='addon'||kept.some(x=>{const v=x!==o&&windows.get(x.id);return v&&v.b-v.a<180*M&&v.a<w.b&&v.b>w.a})){lifecycle.overlapping++;continue}
-  lifecycle.usable++;deliveries.push({offer:o,minutes,end:w.b});
+  lifecycle.usable++;deliveries.push({offer:o,minutes,end:w.b,legs:pickupLegs(byOffer.get(o.id)||[])});
  }
  return {offers:kept,deliveries,dropped,lifecycle};
 }
@@ -98,7 +98,7 @@ export function buildDataset(input){
  }
  const spot=o=>located(o)?o:null;
  for(const o of h.offers)rows.offer.push(row('offer',at(o),{pos:spot(o)},+o.payout));
- for(const d of h.deliveries)rows.duration.push(row('duration',at(d.offer),{pos:spot(d.offer),offer:d.offer},Math.round(d.minutes*100)/100,{quoted:+d.offer.eta_minutes,end:new Date(d.end).toISOString()}));
+ for(const d of h.deliveries)rows.duration.push(row('duration',at(d.offer),{pos:spot(d.offer),offer:d.offer},Math.round(d.minutes*100)/100,{quoted:+d.offer.eta_minutes,...d.legs?{pickup:Math.round(d.legs.pickup*100)/100}:{},end:new Date(d.end).toISOString()}));
  rows.duration.sort((a,b)=>a.t<b.t?-1:1);
  return {schema:SCHEMA,features:FEATURES,rows,quality:quality(input,h,rows)};
 }
@@ -108,12 +108,13 @@ export function quality(input,h=historyOf(input),rows=null){
  for(const o of h.arrivals)blocks[dispatchBlock(at(o))].offers++;
  for(const b of Object.values(blocks))b.minutes=Math.round(b.minutes);
  const pace=h.deliveries.map(d=>d.minutes/d.offer.eta_minutes).sort((a,b)=>a-b),q=p=>pace.length?Math.round(100*pace[Math.min(pace.length-1,Math.floor(p*pace.length))])/100:null;
+ const split=h.deliveries.map(d=>d.legs).filter(Boolean),mid=k=>{const v=split.map(l=>l[k]).sort((a,b)=>a-b);return v.length?Math.round(v[v.length>>1]*10)/10:null};
  const times=offers.map(at).filter(Number.isFinite),seen={};for(const o of h.offers)if(o.merchant)seen[o.merchant]=(seen[o.merchant]||0)+1;
  return {asOf:new Date(now).toISOString(),from:times.length?new Date(Math.min(...times)).toISOString():null,captured:offers.length,distinct:h.offers.length,dropped:h.dropped,
   accepted:offers.filter(o=>working(o)||finished(o)).length,completed:offers.filter(finished).length,neverClosed:offers.filter(working).length,lifecycle:h.lifecycle,
   stacked:offers.filter(o=>o.offer_kind!=='single'||+o.stack_count>1).length,merchants:Object.keys(seen).length,merchantsRepeated:Object.values(seen).filter(n=>n>1).length,
   located:offers.filter(located).length,fixes:h.idle.fixes.length,
   idleHours:m.idle/60,placedHours:m.located/60,gpsHours:m.gps/60,unknownHours:m.unknown/60,longShifts:shifts.filter(s=>(s.ended_at?Date.parse(s.ended_at):now)-Date.parse(s.started_at)>960*M).length,
-  arrivals:h.arrivals.length,cells:cells.size,workdays:days.size,blocks,pace:{median:q(.5),p10:q(.1),p90:q(.9)},
+  arrivals:h.arrivals.length,cells:cells.size,workdays:days.size,blocks,legs:{n:split.length,pickup:mid('pickup'),ride:mid('ride')},pace:{median:q(.5),p10:q(.1),p90:q(.9)},
   rows:rows&&{arrival:rows.arrival.length,arrivalEvents:rows.arrival.reduce((s,r)=>s+r.y,0),offer:rows.offer.length,duration:rows.duration.length}};
 }

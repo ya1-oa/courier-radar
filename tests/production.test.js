@@ -92,3 +92,30 @@ test('authenticated handlers and persistence with a local transport only',async 
  assert.equal((await send(capture,{text:'Finding trips\nCafe'})).kind,'heatmap');
  assert.equal(calls.filter(x=>x==='radar_order').length,2);
 });
+
+import feed from '../api/feed.js';
+import {nightStyle} from '../dark-map.js';
+import {redNearLabel} from '../scanner.js';
+import {marketCellFor} from '../lib-network.js';
+test('dark base leaves the overlay palette independent and retains readable labels',()=>{
+ const style=nightStyle({layers:[{type:'background',id:'bg'},{id:'water',type:'fill','source-layer':'water'},{id:'label',type:'symbol',layout:{'text-field':'{name}'}}]});
+ assert.equal(style.layers[0].paint['background-color'],'#10181f');
+ assert.equal(style.layers[2].paint['text-halo-color'],'#111b23');
+ assert.equal(marketCellFor(null,null),null);
+});
+test('separate a red Uber pin from an orange pin or background',()=>{
+ const box={x0:40,y0:40,x1:90,y1:50};
+ const make=(r,g,b)=>new Uint8Array(Array(10000).fill([r,g,b,255]).flat());
+ assert.equal(redNearLabel(make(220,88,10),100,100,box),false);
+ assert.equal(redNearLabel(make(217,8,54),100,100,box),true);
+});
+test('compact feed agrees with stats on completed money, no duplicate or open orders',async t=>{
+ Object.assign(process.env,{CAPTURE_TOKEN:'fixture',SUPABASE_SECRET_KEY:'fixture',SUPABASE_URL:'https://example.invalid'});
+ const orders=[8.04,8.01,5.08,12.03,9,9.54].map((payout,id)=>({id,captured_at:new Date().toISOString(),payout,state:id===5?'observed':'delivered'}));
+ t.mock.method(globalThis,'fetch',async url=>Response.json(url.includes('/offers?')?orders:[]));
+ const request={method:'GET',query:{hours:'168',compact:'1'},headers:{'x-capture-token':'fixture'}};
+ const run=async handler=>{let v;await handler(request,{setHeader(){},status(n){assert.equal(n,200);return this},json(d){v=d}});return v};
+ const [{summary},s]=await Promise.all([run(feed),run(stats)]);
+ assert.equal(summary.todayCapturedEarnings,42.16);assert.equal(summary.todayOrders,5);
+ assert.equal(summary.todayCapturedEarnings,s.todayCapturedEarnings);
+});

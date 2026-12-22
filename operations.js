@@ -1,3 +1,4 @@
+import {darkBase} from './dark-map.js';
 const $=id=>document.getElementById(id);
 const show=(id,text)=>$(id).textContent=text;
 const token=()=>localStorage.getItem('radar_token');
@@ -56,7 +57,7 @@ async function renderMap(n){
  try{
   const link=add(document.head,'link');link.rel='stylesheet';link.href='https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css';
   const {default:lib}=await import('https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/+esm');
-  map=new lib.Map({container:'map',style:'https://tiles.openfreemap.org/styles/dark',center:[-118.4,34.03],zoom:11});
+  map=new lib.Map({container:'map',style:await darkBase(),center:[-118.4,34.03],zoom:11});
   map.addControl(new lib.NavigationControl());
   map.on('load',()=>{
    map.addSource('cells',{type:'geojson',data:cells()});
@@ -88,7 +89,7 @@ function render(s,d,f,n){
   show('forecastNote',forecast?(forecast.samples||0)+' of 5 eligible completions · '+Math.round(forecast.verifiedMinutes||0)+' of 60 observed available minutes.':'');
  }
  const history=d?.history||[];timeline=history.slice().reverse();plot();
- table('audit',['Time','Advice','5 min','Offer seen','Source','Reason'],history.map(l=>[time(l.at),label(l.action),pct(l.p5),l.outcome==null?'Unscored':l.outcome?'Yes':'No',l.source,l.reason]));
+ table('audit',['Time','Advice','5 min','Offer seen','Display','Source','Reason'],history.map(l=>[time(l.at),label(l.action),pct(l.p5),l.outcome==null?'Unscored':l.outcome?'Yes':'No',l.display||'Unconfirmed',l.source,l.reason]));
  table('decisions',['Time','Advice','Offer','ETA','Return','State','Recorded pay','Actual time','Next offer¹','Reason'],d?.decisions?.map(l=>[time(l.at),l.action,money(l.payout),mins(l.eta),mins(l.returnMinutes),l.state,money(l.paid),mins(l.actual),money(l.nextOffer),l.reason]));
  if(d?.decisions?.length)add($('decisions'),'p','¹ First captured offer during a skipped trip’s quoted duration. It cannot establish what you would have earned.');
  table('zones',['Area','Travel','Exposure','Est. gain'],e?.candidates?.map(z=>[z.zone,mins(z.travel),mins(z.minutes),money(z.advantage)]),'No measured relocation candidate.');
@@ -109,7 +110,7 @@ async function refresh(){
  try{
   const paths=['stats','settings?resource=intelligence','feed?hours=168','network?hours=2880'];
   const results=await Promise.allSettled(paths.map(async p=>{
-   const r=await fetch('/api/'+p,{headers:{'x-capture-token':key},cache:'no-store',signal:AbortSignal.timeout(13000)});
+   const r=await fetch('/api/'+p,{headers:{'x-capture-token':key},cache:'no-store',signal:AbortSignal.timeout(p.startsWith('network')?4000:10000)});
    if(!r.ok)throw Error(String(r.status));return r.json();
   }));
   if(results.some(x=>x.reason?.message==='401')){$('auth').hidden=false;$('dash').hidden=true;show('status','Check your Radar token.');return}

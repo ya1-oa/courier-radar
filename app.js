@@ -26,7 +26,7 @@ const minsSince=iso=>Math.max(0,(Date.now()-new Date(iso).getTime())/60000);
 const geoMiles=(a,b,c,d)=>{const R=3958.8,p1=a*Math.PI/180,p2=c*Math.PI/180,dp=(c-a)*Math.PI/180,dl=(d-b)*Math.PI/180,x=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
 function planIsStale(){if(!startPlan||!position)return true;const o=startPlan._origin;if(!o)return true;return Date.now()-startPlanAt>120000||geoMiles(position.lat,position.lng,o.lat,o.lng)>.35}
 function blockFor(d=new Date()){const h=d.getHours()+d.getMinutes()/60;if(h>=6&&h<10.5)return'BREAKFAST';if(h>=10.5&&h<14.5)return'LUNCH';if(h>=14.5&&h<16.5)return'AFTERNOON';if(h>=16.5&&h<21)return'DINNER';if(h>=21||h<1)return'LATE';return'OFF-PEAK'}
-async function api(path,opt={}){if(!token())throw new Error('Set your capture token first.');const r=await fetch(path,{signal:AbortSignal.timeout(12000),...opt,headers:{...headers(),...(opt.headers||{})}}),data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||`HTTP ${r.status}`);return data}
+async function api(path,opt={}){if(!token())throw new Error('Set your capture token first.');const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(path.includes('/feed?')?5500:12000),...opt,headers:{...headers(),...(opt.headers||{})}}),data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||`HTTP ${r.status}`);return data}
 function getLocation(fresh=false){return new Promise((resolve,reject)=>{if(!navigator.geolocation)return reject(new Error('Location unavailable'));navigator.geolocation.getCurrentPosition(p=>{position={lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy,capturedAt:p.timestamp};resolve(position)},reject,{enableHighAccuracy:true,maximumAge:fresh?0:45000,timeout:8000})})}
 let presenceBusy=false,lastPresenceSaved=0,presenceError='';
 async function pingPresence(event='heartbeat'){if(!shift()||!token()||presenceBusy)return;presenceBusy=true;try{const p=await getLocation(true);if(p.accuracy>100)throw new Error('GPS accuracy exceeds 100 m');const out=await api('/api/presence',{method:'POST',body:JSON.stringify({...p,event,vehicle:profile().vehicle})});if(!out.persisted)throw new Error('GPS not saved');lastPresenceSaved=Date.now();presenceError='';}catch(e){presenceError=e.message||'GPS unavailable';}finally{presenceBusy=false;renderTelemetry();}}
@@ -50,7 +50,7 @@ function lifecycleLabel(o){const state=String(o?.state||'observed').toLowerCase(
 function renderOrderMirrors(last){if(!last)return;if($('offerPerMile'))$('offerPerMile').textContent=Number(last.miles)>0?money(Number(last.payout)/Number(last.miles)):'—';if($('lastOrderType'))$('lastOrderType').textContent=last.is_shop?`Shop & Deliver${last.item_count?' ('+last.item_count+')':''}`:(last.offer_kind==='addon'?'Add-on delivery':'Restaurant delivery');if($('mapPay'))$('mapPay').textContent=money(last.payout);if($('lastOrderType')&&Number(last.stack_count||1)>1)$('lastOrderType').textContent=`${last.stack_count} deliveries · ${last.offer_kind==='addon'?'add-on stack':'stack'}`;if($('mapMerchant'))$('mapMerchant').textContent=last.merchant||'Unknown merchant';if($('mapMeta'))$('mapMeta').textContent=`${last.miles?Number(last.miles).toFixed(1)+' mi · ':''}${last.eta_minutes?last.eta_minutes+' min Uber · ':''}${last.dropoff_zone||last.dropoff_text||'destination learning'}`;}function bestCell(){return allCells().sort((a,b)=>(b.properties?.score||0)-(a.properties?.score||0))[0]||null}function heatForCell(cell){return allCells().find(f=>f.properties?.cell===cell)?.properties?.heat||null}
 function idleState(){return idleClock(shift()?.startedAt,signalOffers(),statsData?.recentEvents||[],Date.now())}
 function utilizationModel(){const target=Number(startPlan?.targetUtilization||.80),active=Number(startPlan?.referenceActiveMinutes||17.5),budget=Number(startPlan?.idleBudgetMinutes||active*(1-target)/target),idle=Number(idleState().minutes||0),remaining=Math.max(0,budget-idle),pressure=budget>0?idle/budget:0;return{target,active,budget,idle,remaining,pressure}}
-let quietPlan=null,quietChecked=0,quietShift='',quietVisited=new Set(),quietRunning=false;
+
 function recommendation(){
  const s=shift(),work=idleState(),hold={advice:'WAIT',reason:'No verified relocation advantage · '+recent(30).length+' captured offers in the last 30 min',radius:'HOLD POSITION',confidence:'LEARNING'};
  if(!s)return {...hold,advice:'START SHIFT',reason:'Start a shift to enable guidance.'};
@@ -63,34 +63,10 @@ function recommendation(){
   return {...hold,reason:'Refresh your location to check this route.'};
  return {...hold,advice:action.replaceAll('_',' '),reason,target:t?{...t,miles:t.distance.toFixed(1)}:null};
 }
-async function quietReview(){
- const s=shift();if(!s||idleState().busy||quietRunning||liveMatrix)return;
- if(quietShift!==s.startedAt){quietShift=s.startedAt;quietChecked=0;quietPlan=null;quietVisited=new Set();}
- const now=Date.now();if(now-quietChecked<60000||scanInFlight)return;
- const first=!quietChecked;quietRunning=true;
- try{
- const previousPlanAt=startPlanAt;await refreshStartPlan(true);
- if(startPlanAt===previousPlanAt||!startPlan||!shift()||shift().startedAt!==s.startedAt||idleState().busy)return;
- quietChecked=now;
- const elapsed=(now-Date.parse(s.startedAt))/3600000,earned=Number(statsData?.shiftEarnings||0),pace=Number(riderSettings.target_dph||25),idle=Number(idleState().minutes||0);
- quietPlan={advice:'WAIT',reason:'Stay available',radius:'HOLD POSITION',confidence:'LEARNING'};
- const micro=startPlan.microPosition,here=micro?.current,m= micro?.recommended;
- if(here){quietPlan.reason=here.exposureHours>=.5?here.qualified+' qualified offers / '+here.exposureHours.toFixed(1)+' measured hours here · '+Math.round(here.next5Probability*100)+'% next 5 min (model)':'Insufficient GPS exposure here · '+recent(30).length+' offers in last 30 min';}
- if(idle>=10&&m){quietPlan={advice:'REPOSITION',reason:'Measured micro-position advantage '+money(m.gain)+'/next hour',radius:Math.round(m.distanceMiles*1609)+' m',confidence:'PERSONAL HISTORY',target:{lat:m.lat,lng:m.lng,zone:m.name,miles:m.distanceMiles,advantage:m.gain}};render();renderMap();logRecommendation('micro_position');return;}
- const c=startPlan.recommended;
- if((first||idle>=30)&&!(elapsed>=.5&&earned/elapsed>=pace)&&startPlan.decision==='MOVE'&&Number(startPlan.moveGainDollarsNextHour)>2&&c?.distanceMiles<=2.5&&c.distanceMiles>.35){
- quietPlan={advice:'MOVE',reason:'Estimated next-hour gain '+money(startPlan.moveGainDollarsNextHour),radius:c.distanceMiles+' mi',confidence:'MEASURED HISTORY',target:{lat:c.lat,lng:c.lng,zone:c.waitAt?.name||c.names?.[0]||'Restaurant cluster',miles:c.distanceMiles}};
- }else if((idle>=10)&&!(elapsed>=.5&&earned/elapsed>=pace)&&startPlan.decision==='INSUFFICIENT_DATA'){
- const candidate=(micro?.candidates||[]).filter(x=>x.distanceMiles>=.08&&x.distanceMiles<=.35&&!quietVisited.has(x.lat+','+x.lng)).sort((a,b)=>b.qualified-a.qualified||a.distanceMiles-b.distanceMiles)[0];
- if(candidate){quietVisited.add(candidate.lat+','+candidate.lng);quietPlan={advice:'EXPLORE',reason:'Short reposition to historically Uber-observed restaurant pocket · live demand unknown',radius:candidate.distanceMiles+' mi',confidence:'EXPLORATION',target:{lat:candidate.lat,lng:candidate.lng,zone:candidate.name||'Observed restaurant pocket',miles:candidate.distanceMiles}};}
- }
- render();renderMap();renderStartPlan();if(quietPlan.target)logRecommendation('scheduled_review');
- }finally{quietRunning=false}
-}
 function renderIdleCommand(){
  const box=$('idleCommand'),timer=$('idleTimer'),action=$('moveAction'),why=$('moveReason'),since=$('idleSince');
  if(!box||!timer)return;
- const state=idleState(),rec=recommendation();
+ const state=idleState(),rec=recommendation();$('idleCTA').hidden=true;
  if(state.seconds==null){timer.textContent='00:00';action.textContent='START SHIFT';why.textContent=rec.reason;since.textContent='OFFLINE';box.dataset.level='offline';return}
  if(state.busy){timer.textContent='ACTIVE';action.textContent='ON DELIVERY';why.textContent=rec.reason;since.textContent='WORKING';box.dataset.level='stay';return}
  const m=Math.floor(state.seconds/60),sec=state.seconds%60;
@@ -169,7 +145,16 @@ function renderStartPlan(){
  if($('startPlanReason'))$('startPlanReason').textContent=rec.reason+(rec.target?' '+rec.target.miles+' miles travel.':'')+' Restaurant density alone does not create MOVE instructions.';
  $('pocketWhy')?.classList.add('hidden');
 }
-let lastFeedSync=0,feedSyncError='',statsError='',matrixError='',liveMatrix=null,matrixAt=0,matrixBusy=false,refreshing=null,again=false;
+let lastFeedSync=0,feedSyncError='',statsError='Loading',matrixError='',liveMatrix=null,matrixAt=0,matrixBusy=false,refreshing=null,again=false;
+let lastAdviceKey='';
+function recordAdvice(context){
+ const m=liveMatrix,t=m?.evidence?.target;
+ if(!m||!shift()||document.hidden||m.action==='OFFLINE')return;
+ const key=m.evidence.minuteKey+'|'+m.action;
+ if(context==='displayed'&&(key===lastAdviceKey||!$('idleCommand')?.offsetHeight))return;
+ lastAdviceKey=key;
+ api('/api/settings?resource=recommendation',{method:'POST',body:JSON.stringify({context,action:m.action,reason:m.reason,targetLat:t?.lat,targetLng:t?.lng,targetLabel:t?.zone,evidence:{minuteKey:m.evidence.minuteKey,displayedAt:new Date().toISOString()}})}).catch(()=>{lastAdviceKey=''});
+}
 let toastTimer;
 function notice(msg){
  const el=$('receipt');el.hidden=false;el.textContent=msg;clearTimeout(toastTimer);
@@ -180,48 +165,93 @@ async function refreshMatrix(force=false){
  matrixBusy=true;
  try{
   liveMatrix=await api('/api/settings?resource=intelligence');
-  matrixAt=Date.now();matrixError='';renderIdleCommand();renderLiveGoals();renderMap();
+  matrixAt=Date.now();matrixError='';renderIdleCommand();renderLiveGoals();renderDispatchControls();renderMap();recordAdvice('displayed');
  }catch(e){matrixError='Model unavailable';liveMatrix=null;console.error(e)}
  finally{matrixBusy=false}
 }
-async function refreshData(force=false){
+async function refreshData(force=true){
  if(refreshing){again=again||force===true;return refreshing}
  refreshing=(async()=>{do{again=false;await refreshCore(force===true);force=true}while(again)})();
  try{await refreshing}finally{refreshing=null}
 }
+let statsAt=0,settingsAt=0,networkAt=0,statsBusy=false,networkBusy=false,settingsBusy=false,statsAgain=false;
+const read=path=>api(path).catch(()=>null);
+function reflectShift(active){
+ if(shiftChanging)return;
+ const resumed=active&&shift()?.startedAt!==active.started_at;
+ saveShift(active?{startedAt:active.started_at}:null);
+ if(resumed){startHeartbeat();pingPresence('visible').finally(()=>refreshMatrix(true))}
+}
+async function refreshStats(force){
+ if(statsBusy){statsAgain=statsAgain||force;return}
+ if(!force&&Date.now()-statsAt<55000)return;
+ statsBusy=true;
+ const key=token(),stamp=lastFeedSync;
+ try{
+  const st=await read('/api/stats');
+  if(key!==token())return;
+  statsError=st?'':'Stats unavailable';
+  if(!st)return;
+  // A slow aggregate must never overwrite a newer completion.
+  if(stamp!==lastFeedSync&&statsData&&
+    (st.todayCapturedEarnings!==statsData.todayCapturedEarnings||st.activeShift?.started_at!==statsData.activeShift?.started_at)){
+   statsAt=0;return;
+  }
+  statsData=st;statsAt=Date.now();reflectShift(st.activeShift);
+  render();renderStats();renderIdleCommand();renderMap();
+ }finally{statsBusy=false;if(statsAgain){statsAgain=false;refreshStats(true)}}
+}
+async function refreshExtras(force){
+ if(!settingsBusy&&(force||Date.now()-settingsAt>120000)){
+  settingsBusy=true;
+  const data=await read('/api/settings');settingsBusy=false;
+  if(data?.settings){
+   settingsAt=Date.now();
+   if(data.settings.dispatch_policy)savePolicyPrefs(data.settings.dispatch_policy);
+   riderSettings={...riderSettings,...data.settings};
+   saveProfile({target:Number(riderSettings.target_dph||35),vehicle:riderSettings.vehicle||profile().vehicle});
+   if(!document.activeElement?.matches('input,textarea,select'))renderRiderSettings();
+   renderLiveGoals();renderDispatchControls();
+  }
+ }
+}
+async function refreshNetwork(force){
+ if(networkBusy||(!force&&Date.now()-networkAt<120000))return;
+ networkBusy=true;
+ try{
+  const n=await read('/api/network?hours=2880&vehicle='+encodeURIComponent(profile().vehicle)+'&target='+Number(riderSettings.target_dph||35));
+  if(n){network=n;networkAt=Date.now();renderMap();renderZoneRankings()}
+ }finally{networkBusy=false}
+}
 async function refreshCore(force){
- if(!token()){render();return}
- const safe=path=>api(path).catch(()=>null);
- const stats=safe('/api/stats'),settings=safe('/api/settings');
- const f=await safe('/api/feed?hours=168');
- const before=offers[0],fresh=Array.isArray(f?.offers)&&f.configured!==false;
+ const key=token();
+ if(!key){saveShift(null);render();return}
+ const first=!lastFeedSync;
+ const feed=read('/api/feed?hours=168&compact=1');
+ if(first){refreshStats(true);refreshExtras(true);refreshMatrix(true);refreshNetwork(true)}
+ const f=await feed;
+ if(key!==token())return;
+ const fresh=Array.isArray(f?.offers)&&f.configured!==false;
+ let changed=false;
  if(fresh){
+  const previous=offers;
   offers=f.offers;lastFeedSync=Date.now();feedSyncError='';
-  if(before&&before.id===offers[0]?.id&&before.state!==offers[0].state)
-   notice(lifecycleLabel(offers[0])+' · '+money(offers[0].final_payout??offers[0].payout));
-  renderActiveDelivery();
+  const update=offers.find((o,i)=>o.id!==previous[i]?.id||o.state!==previous[i]?.state||o.final_payout!==previous[i]?.final_payout);
+  changed=!!update||previous.length!==offers.length||f.summary?.activeShift?.started_at!==statsData?.activeShift?.started_at;
+  if(!first&&update&&previous.some(x=>x.id===update.id&&x.state!==update.state))
+   notice(lifecycleLabel(update)+' · '+money(update.final_payout??update.payout));
+  if(f.summary){
+   const summary=f.summary;
+   statsData={...statsData,...summary,recentEvents:statsData?.recentEvents&&statsAt&&!changed?statsData.recentEvents:summary.recentEvents};
+   if(!statsAt||statsData.todayEarningsSource==='radar_estimated')statsData.todayEarnings=summary.todayCapturedEarnings;
+   reflectShift(summary.activeShift);
+  }
+  render();renderIdleCommand();renderLiveGoals();if(first||changed||force)renderHistoryPages();
+  if(first||changed)renderMap();
  }else feedSyncError='Feed unavailable';
- const st=await stats;
- statsError=st?'':'Stats unavailable';
- if(st){
-  statsData=st;
-  if(!shiftChanging)saveShift(st.activeShift?{startedAt:st.activeShift.started_at}:null);
- }else if(fresh){
-  const completed=offers.filter(o=>['delivered','completed'].includes(o.state)&&workday(o.captured_at)===workday(Date.now()));
-  const captured=completed.reduce((n,o)=>n+Number(o.final_payout??o.payout??0),0);
-  statsData={todayCapturedEarnings:captured,todayEarnings:captured,todayOrders:completed.length,todayCompleted:completed};
+ if(!first){
+  refreshStats(force||changed);refreshExtras(false);refreshMatrix(force||changed);refreshNetwork(changed);
  }
- const data=await settings;
- if(data?.settings){
-  if(data.settings.dispatch_policy)savePolicyPrefs(data.settings.dispatch_policy);
-  riderSettings={...riderSettings,...data.settings};
-  saveProfile({target:Number(riderSettings.target_dph||35),vehicle:riderSettings.vehicle||profile().vehicle});
-  if(!document.activeElement?.matches('input,textarea,select'))renderRiderSettings();
- }
- render();renderStats();renderIdleCommand();
- refreshMatrix(force||before?.id!==offers[0]?.id||before?.state!==offers[0]?.state);
- const n=await safe('/api/network?hours=2880&vehicle='+encodeURIComponent(profile().vehicle)+'&target='+Number(riderSettings.target_dph||35));
- if(n)network=n;renderMap();
 }
 async function renderMap(){try{await initRadarMap();const shared=network.market?.length?network.market:null,base=shared||network.personal||[],clusterByCell=new Map(clusters.map(x=>[x.properties?.cell,x.properties])),features=base.map(f=>({...f,properties:{...f.properties,...(clusterByCell.get(f.properties?.cell)||{})}}));for(const cl of clusters){if(!features.some(f=>f.properties?.cell===cl.properties?.cell))features.push(cl)};const last=freshOffer()||activeRows()[0],destination=last?.dropoff_lat!=null&&last?.dropoff_lng!=null?{lat:Number(last.dropoff_lat),lng:Number(last.dropoff_lng),zone:last.dropoff_zone}:null,best=bestCell(),coords=best?.geometry?.type==='Polygon'?best.geometry.coordinates?.[0]:null,planned=mapsTarget(),target=planned?{...planned,lat:Number(planned.lat),lng:Number(planned.lng)}:null;await updateRadarMap({features,position,destination,target,history:statsData?.recentEvents||[],origins:signalOffers(),pickupEstimates:statsData?.pickupEstimates||[],merchantFlows:statsData?.merchantFlows||[],destinationCells:(statsData?.destinationCells||[]).filter(c=>c.block===blockFor()),restaurants:startPlan?.merchants||[],fit:false});$('networkBadge').textContent=shared?'NETWORK':'PERSONAL';$('networkBadge').classList.toggle('live',Boolean(shared));if($('currentCellLabel')){$('currentCellLabel').textContent=last?.market_cell||last?.dropoff_market_cell||'CELL LEARNING'}if($('homeMapStatus'))$('homeMapStatus').textContent=features.length?`${features.length} learned cells · tap a cell for offer flow, confidence, $/hr and merchants`:'Capture offers while online to train cells.';$('mapStatus').textContent=features.length?`${features.length} learned restaurant-flow cell${features.length===1?'':'s'} · HOT/WARM/COOL/DEAD is based on observed offer flow, payout quality, recency, and confidence.`:'Capture offers while online. Unknown Uber supply is inferred from the market response you observe: offers per online exposure-hour.';}catch(e){$('mapStatus').textContent=`Map unavailable: ${e.message}`}}
 function activeRows(){const start=Date.parse(shift()?.startedAt||statsData?.activeShift?.started_at);return signalOffers().filter(o=>['accepted','arrived','picked_up'].includes(o.state)&&Date.parse(o.captured_at)>= (Number.isFinite(start)?start:Date.now()-43200000));}
@@ -232,7 +262,7 @@ function renderUndo(){const drawer=$('orderDrawer');if(!drawer)return;let btn=$(
 function render(){renderActiveDelivery();renderUndo();document.body.classList.toggle('shift-active',Boolean(shift()));const s=shift(),p=profile(),rec=recommendation(),last=freshOffer()||activeRows().at(-1)||signalOffers()[0];const work=idleState(),active=Boolean(work.busy),lastState=String(last?.state||'').toLowerCase(),actionable=Boolean(freshOffer()||activeRows().length);
  document.body.classList.toggle('has-actionable-offer',actionable);
  const quick=$('quickNext');if(quick){const labels={observed:'ACCEPT',accepted:'FINISHED',arrived:'FINISHED',picked_up:'FINISHED'};quick.classList.toggle('hidden',!actionable);quick.textContent=labels[lastState]||'NEXT STAGE';}
-if($('moveCard'))$('moveCard').classList.add('hidden');if($('acceptBtn'))$('acceptBtn').hidden=!freshOffer();if($('rejectBtn')){$('rejectBtn').hidden=!freshOffer();$('rejectBtn').textContent='Skip';}if($('cancelOrderBtn'))$('cancelOrderBtn').hidden=!['accepted','arrived','picked_up'].includes(lastState);if($('orderDrawer')){$('orderDrawer').classList.toggle('active-delivery',active);if(!actionable&&$('undoOrderControl')?.hidden)$('orderDrawer').open=false;document.body.classList.toggle('has-recent-undo',!$('undoOrderControl')?.hidden);}if($('orderSummary'))$('orderSummary').textContent=last?(freshOffer()?`${decisionForOffer(last).verdict} · ${money(last.payout)} · ${last.merchant||'Offer'}`:active?`${lifecycleLabel(last)} · ${money(last.payout)} · ${last.merchant||'Delivery'}`:`${money(last.payout)} · last order`):'No active order';if(!last&&$('lastDestination'))$('lastDestination').textContent='Destination unknown';{const badge=$('blockBadge'),label=badge?.querySelector('.status-label');if(label)label.textContent=String(s?'● Online':'● Offline').replace(/^●\s*/, '');}$('blockBadge').classList.toggle('live',!!s);$('advice').textContent=rec.advice;$('reason').textContent=rec.reason;if($('relocationReason'))$('relocationReason').textContent=rec.reason;if($('relocationType'))$('relocationType').textContent=active?'ACTIVE DELIVERY':rec.advice;$('radius').textContent=rec.radius;$('confidence').textContent=rec.confidence;$('targetMetric').textContent=`$${p.target}`;$('zone').textContent=last?.zone||'—';const idle=s?idleState().minutes:null;$('idle').textContent=idle==null?'—':`${Math.round(idle)}m`;const r=recent(60);$('pingsHr').textContent=r.length?r.length.toFixed(1):'—';const md=median(r.map(effectiveDph));const decisions=signalOffers().filter(o=>['accepted','completed','delivered','rejected'].includes(o.state)),taken=decisions.filter(o=>['accepted','completed','delivered'].includes(o.state)).length;$('takeRate').textContent=decisions.length?`${Math.round(taken/decisions.length*100)}%`:'—';if(last){renderOrderMirrors(last);const lastDph=effectiveDph(last);if($('offerDph'))$('offerDph').textContent=lastDph?`${Math.round(lastDph)}`:'—';$('lastMerchant').textContent=last.merchant||'Unknown merchant';$('lastPay').textContent=money(last.payout);$('lastMiles').textContent=last.miles?`${Number(last.miles).toFixed(1)} mi`:'—';$('lastEta').textContent=last.eta_minutes?`${last.eta_minutes}m Uber`:last.radar_eta_minutes?`${Math.round(Number(last.radar_eta_minutes))}m Radar`:'—';const dropHeat=heatForCell(last.dropoff_market_cell);$('lastDestination').textContent=last.dropoff_zone?`→ ${last.dropoff_zone}${dropHeat?` · ${dropHeat}`:''}`:last.dropoff_text?`Destination hint: ${last.dropoff_text}`:'Destination unknown';const d=effectiveDph(last),state=String(last.state||'observed').toLowerCase(),idleNow=idleState().minutes??0,mode=idleNow>=15?'escape':idleNow>=8?'slow':'normal',strategicReturn=!last.is_shop&&Number(last.payout)>=7&&Number(last.miles)>0&&Number(last.miles)<=2.5&&['HOT','WARM'].includes(String(dropHeat||'').toUpperCase())&&d>=18,arRaw=riderSettings.acceptance_rate_current,arCurrent=arRaw==null||arRaw===''?null:Number(arRaw),arFloor=Number(riderSettings.acceptance_rate_floor??30),arProtected=Number.isFinite(arCurrent)&&arCurrent<=arFloor+2,factor=mode==='escape'?.62:mode==='slow'?.72:.80,borderFactor=Math.max(.50,factor-.10),decision=decisionForOffer(last),econ=decision,decisionDph=decision.rate||d,v=decision.verdict,actionable=Boolean(freshOffer());if($('decisionWhy'))$('decisionWhy').textContent=actionable?(decision.cashReason||`Bank ${money(last.payout)} toward today's goal.`):`${lifecycleLabel(last)} · Radar records the completed cash and next offer.`;if($('queueTitle'))$('queueTitle').textContent=actionable?'LATEST OFFER':['delivered','completed','rejected','passed'].includes(state)?'LAST ORDER':'ACTIVE ORDER';$('lastVerdict').textContent=actionable?v:lifecycleLabel(last);$('lastVerdict').className=`pill ${actionable?v.toLowerCase():'state-'+state}`}{const b=$('shiftBtn'),label=b?.querySelector('.shift-label');if(label)label.textContent=s?'END SHIFT':'START SHIFT';b?.classList.toggle('live',!!s);}$('token').value=token();updateClock();}
+if($('moveCard'))$('moveCard').classList.add('hidden');if($('acceptBtn'))$('acceptBtn').hidden=!freshOffer();if($('rejectBtn')){$('rejectBtn').hidden=!freshOffer();$('rejectBtn').textContent='Skip';}if($('cancelOrderBtn'))$('cancelOrderBtn').hidden=!['accepted','arrived','picked_up'].includes(lastState);if($('orderDrawer')){$('orderDrawer').classList.toggle('active-delivery',active);if(!actionable&&$('undoOrderControl')?.hidden)$('orderDrawer').open=false;document.body.classList.toggle('has-recent-undo',!$('undoOrderControl')?.hidden);}if($('orderSummary'))$('orderSummary').textContent=last?(freshOffer()?`${decisionForOffer(last).verdict} · ${money(last.payout)} · ${last.merchant||'Offer'}`:active?`${lifecycleLabel(last)} · ${money(last.payout)} · ${last.merchant||'Delivery'}`:`${money(last.payout)} · last order`):'No active order';if(!last&&$('lastDestination'))$('lastDestination').textContent='Destination unknown';{const badge=$('blockBadge'),label=badge?.querySelector('.status-label');if(label)label.textContent=String(s?'● Online':'● Offline').replace(/^●\s*/, '');}$('blockBadge').classList.toggle('live',!!s);$('advice').textContent=rec.advice;$('reason').textContent=rec.reason;if($('relocationReason'))$('relocationReason').textContent=rec.reason;if($('relocationType'))$('relocationType').textContent=active?'ACTIVE DELIVERY':rec.advice;$('radius').textContent=rec.radius;$('confidence').textContent=rec.confidence;$('targetMetric').textContent=`$${p.target}`;$('zone').textContent=last?.zone||'—';const idle=s?idleState().minutes:null;$('idle').textContent=idle==null?'—':`${Math.round(idle)}m`;const r=recent(60);$('pingsHr').textContent=r.length?r.length.toFixed(1):'—';const md=median(r.map(effectiveDph));const decisions=signalOffers().filter(o=>['accepted','completed','delivered','rejected'].includes(o.state)),taken=decisions.filter(o=>['accepted','completed','delivered'].includes(o.state)).length;$('takeRate').textContent=decisions.length?`${Math.round(taken/decisions.length*100)}%`:'—';if(last){renderOrderMirrors(last);const lastDph=effectiveDph(last);if($('offerDph'))$('offerDph').textContent=lastDph?`${Math.round(lastDph)}`:'—';$('lastMerchant').textContent=last.merchant||'Unknown merchant';$('lastPay').textContent=money(last.payout);$('lastMiles').textContent=last.miles?`${Number(last.miles).toFixed(1)} mi`:'—';$('lastEta').textContent=last.eta_minutes?`${last.eta_minutes}m Uber`:last.radar_eta_minutes?`${Math.round(Number(last.radar_eta_minutes))}m Radar`:'—';const dropHeat=heatForCell(last.dropoff_market_cell);$('lastDestination').textContent=last.dropoff_zone?`→ ${last.dropoff_zone}${dropHeat?` · ${dropHeat}`:''}`:last.dropoff_text?`Destination hint: ${last.dropoff_text}`:'Destination unknown';const d=effectiveDph(last),state=String(last.state||'observed').toLowerCase(),idleNow=idleState().minutes??0,mode=idleNow>=15?'escape':idleNow>=8?'slow':'normal',strategicReturn=!last.is_shop&&Number(last.payout)>=7&&Number(last.miles)>0&&Number(last.miles)<=2.5&&['HOT','WARM'].includes(String(dropHeat||'').toUpperCase())&&d>=18,arRaw=riderSettings.acceptance_rate_current,arCurrent=arRaw==null||arRaw===''?null:Number(arRaw),arFloor=Number(riderSettings.acceptance_rate_floor??30),arProtected=Number.isFinite(arCurrent)&&arCurrent<=arFloor+2,factor=mode==='escape'?.62:mode==='slow'?.72:.80,borderFactor=Math.max(.50,factor-.10),decision=decisionForOffer(last),econ=decision,decisionDph=decision.rate||d,v=decision.verdict,actionable=Boolean(freshOffer());if($('decisionWhy'))$('decisionWhy').textContent=actionable?(decision.cashReason||`Bank ${money(last.payout)} toward today's goal.`):`${lifecycleLabel(last)} · Radar records the completed cash and next offer.`;if($('queueTitle'))$('queueTitle').textContent=actionable?'LATEST OFFER':['delivered','completed','rejected','passed'].includes(state)?'LAST ORDER':'ACTIVE ORDER';$('lastVerdict').textContent=actionable?v:lifecycleLabel(last);$('lastVerdict').className=`pill ${actionable?v.toLowerCase():'state-'+state}`}{const b=$('shiftBtn'),label=b?.querySelector('.shift-label');if(label)label.textContent=s?'END SHIFT':'START SHIFT';b?.classList.toggle('live',!!s);b?.setAttribute('aria-label',s?'End shift':'Start shift');}if(document.activeElement!==$('token'))$('token').value=token();updateClock();}
 function renderLiveGoals(){if(!statsData)return;const g=goals(),block=blockFor(),dayEarned=Number(statsData?.todayCapturedEarnings??0),blockEarned=Number(statsData?.blockEarnings??0),dayGoal=Number(policyPrefs().dailyGoal||g.daily||200),blockGoal=Number(g.blocks?.[block]||0);if($('dailyRemaining'))$('dailyRemaining').textContent=`${money(Math.max(0,dayGoal-dayEarned))} left`;if($('blockPace'))$('blockPace').textContent=blockGoal?`${Math.round(blockEarned/blockGoal*100)}%`:'Flex';if($('todayEarned'))$('todayEarned').textContent=(statsData?.todayEarningsConfirmed?'':'~')+money(dayEarned);if($('homeGoalRemaining'))$('homeGoalRemaining').textContent=money(Math.max(0,dayGoal-dayEarned));$('goalCaption').textContent='To $'+dayGoal;
  const minutes=workMinutesLeft();
  $('activityRate').textContent=minutes?money(Math.max(0,dayGoal-dayEarned)*60/minutes):'—';
@@ -242,6 +272,8 @@ function renderDispatchControls(){
  for(const [id,value] of [['calibrationDay',p.calibrationDay],['radarStopTime',p.stopTime],['radarGoal',p.dailyGoal||200],['batteryMilesLeft',p.batteryMiles??'']]){const input=$(id);if(input&&document.activeElement!==input)input.value=value}
  const m=model();
  if(health)health.textContent=m?'Model v'+m.version+' · '+m.offersObservedAvailable+' distinct offers matched to '+Math.round(m.verifiedAvailableMinutes)+' GPS-verified zone minutes / '+Math.round(m.shiftAvailableMinutes||0)+' total observed shift minutes · '+m.completedWindows+' delivery windows · '+(trainingDay()?'CALIBRATION TODAY':'LIVE POLICY')+' · '+(batteryRemaining()==null?'battery estimate missing':'estimated '+batteryRemaining()+' miles left')+'.':'Waiting for GPS/exposure telemetry. Default policy: bank feasible orders.';
+ const f=liveMatrix?.evidence?.forecast;
+ if(health&&f)health.textContent+=f.status==='estimated'?' Forecast '+money(f.median)+' median, '+money(f.p10)+' to '+money(f.p90)+' (10th–90th percentile).':' Forecast needs more verified observations.';
  if($('earningsSourceLabel'))$('earningsSourceLabel').textContent=statsData?.todayEarningsSource==='uber_manual_total'?'Uber daily total (manual)':statsData?.todayEarningsSource==='uber_csv'?'Uber imported trips (may be partial)':'Estimated · not reconciled with Uber';
  if(status&&statsData?.todayEarningsUpdatedAt)status.textContent='Latest manual Uber total: '+money(statsData.todayEarnings)+' · '+new Date(statsData.todayEarningsUpdatedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+'. Update whenever Uber total changes.';
  if($('uberTodayTotal')&&document.activeElement!==$('uberTodayTotal')&&statsData?.todayEarningsSource==='uber_manual_total')$('uberTodayTotal').value=Number(statsData.todayEarnings).toFixed(2);
@@ -252,23 +284,28 @@ function updateServerClock(){if(!$('serverShiftClock'))return;const total=Math.m
 function renderRiderSettings(){if(!$('speedLow'))return;$('speedLow').value=Number(riderSettings.speed_low_mph||12);$('speedMid').value=Number(riderSettings.speed_mid_mph||16);$('speedHigh').value=Number(riderSettings.speed_high_mph||20);$('serviceOverhead').value=Number(riderSettings.service_overhead_minutes??4.5);$('profileTarget').value=Number(riderSettings.target_dph||35);if($('acceptanceRateCurrent'))$('acceptanceRateCurrent').value=riderSettings.acceptance_rate_current??'';if($('acceptanceRateFloor'))$('acceptanceRateFloor').value=Number(riderSettings.acceptance_rate_floor??30);$('activeSpeedBadge').textContent=String(riderSettings.active_speed_level||'high').toUpperCase();document.querySelectorAll('[data-speed-level]').forEach(b=>b.classList.toggle('selected',b.dataset.speedLevel===riderSettings.active_speed_level));}
 async function saveRiderSettings(overrides={}){const payload={vehicle:profile().vehicle,target_dph:Number($('profileTarget')?.value||riderSettings.target_dph||35),speed_low_mph:Number($('speedLow')?.value||riderSettings.speed_low_mph||12),speed_mid_mph:Number($('speedMid')?.value||riderSettings.speed_mid_mph||16),speed_high_mph:Number($('speedHigh')?.value||riderSettings.speed_high_mph||20),active_speed_level:overrides.active_speed_level||riderSettings.active_speed_level||'high',service_overhead_minutes:Number($('serviceOverhead')?.value??riderSettings.service_overhead_minutes??4.5),acceptance_rate_current:$('acceptanceRateCurrent')?.value===''?null:Number($('acceptanceRateCurrent')?.value??riderSettings.acceptance_rate_current),acceptance_rate_floor:Number($('acceptanceRateFloor')?.value??riderSettings.acceptance_rate_floor??30)};const out=await api('/api/settings',{method:'POST',body:JSON.stringify(payload)});riderSettings={...riderSettings,...(out.settings||payload)};saveProfile({target:Number(riderSettings.target_dph||35),vehicle:riderSettings.vehicle||profile().vehicle});renderRiderSettings();render();return riderSettings;}
 let orderActionBusy=false;
+async function actionFix(){
+ if(position?.accuracy<=100&&Date.now()-position.capturedAt<30000)return position;
+ const fix=await Promise.race([getLocation(true).catch(()=>null),new Promise(r=>setTimeout(()=>r(null),1300))]);
+ return fix?.accuracy<=100?fix:null;
+}
 async function finishSelected(order){
- const fix=await getLocation(true).catch(()=>null);
+ const fix=await actionFix();
  const r=await api('/api/action',{method:'POST',body:JSON.stringify({state:'delivered',offerId:order.id,...fix})});
  if(!r.persisted)throw Error('Finish not confirmed');
  notice(r.label);await refreshData(true);
 }
-async function mark(state){if(orderActionBusy)return;orderActionBusy=true;try{const last=state==='rejected'?signalOffers().find(o=>o.state==='observed'):state==='accepted'?freshOffer():state==='next'?(freshOffer()||activeRows().at(-1)):activeRows().at(-1);if(!last)return;if(state==='next'&&!freshOffer()&&activeRows().length>1){
+async function mark(state){if(orderActionBusy)return;orderActionBusy=true;try{const last=state==='rejected'?freshOffer():state==='accepted'?freshOffer():state==='next'?(freshOffer()||activeRows().at(-1)):activeRows().at(-1);if(!last)return;if(state==='next'&&!freshOffer()&&activeRows().length>1){
  const rows=activeRows(),i=prompt('Which delivery did you finish?\\n'+rows.map((x,n)=>(n+1)+' · '+(x.merchant||'Order')+' '+money(x.payout)).join('\\n'));
  if(!rows[Number(i)-1])return;
  return await finishSelected(rows[Number(i)-1]);
-}const chosen=state==='next'?(last.state==='observed'?'accepted':'delivered'):state;const fix=await getLocation(true).catch(()=>null);const result=await api('/api/action',{method:'POST',body:JSON.stringify({state:chosen,offerId:last.id,...(fix||{})})});if(result.error||!result.persisted)throw Error(result.error||'Order not confirmed');offers=offers.map(o=>o.id===last.id?{...o,state:result.state}:o);notice(result.label||result.state);render();await refreshData(true);}catch(e){alert(e.message)}finally{orderActionBusy=false;}}
-async function cancelActiveOrder(){const last=signalOffers().find(o=>['accepted','arrived','picked_up'].includes(o.state)),state=String(last?.state||'').toLowerCase();if(!last||!['accepted','arrived','picked_up'].includes(state))return alert('There is no active Radar order to cancel.');if(!confirm(`Cancel ${last.merchant||'this order'} in Radar?\n\nThis only updates Radar. You still need to cancel/unassign it in Uber.`))return;try{await api('/api/action',{method:'POST',body:JSON.stringify({state:'cancelled',offerId:last.id})});await refreshData()}catch(e){alert(e.message)}}
+}const chosen=state==='next'?(last.state==='observed'?'accepted':'delivered'):state;const fix=await actionFix();const result=await api('/api/action',{method:'POST',body:JSON.stringify({state:chosen,offerId:last.id,...(fix||{})})});if(result.error||!result.persisted)throw Error(result.error||'Order not confirmed');offers=offers.map(o=>o.id===last.id?{...o,state:result.state}:o);notice(result.label||result.state);render();await refreshData(true);}catch(e){alert(e.message)}finally{orderActionBusy=false;}}
+async function cancelActiveOrder(){const rows=activeRows();let last=rows[0];if(rows.length>1){const n=prompt('Select the order you cancelled in Uber\\n'+rows.map((x,i)=>(i+1)+' · '+(x.merchant||'Order')).join('\\n'));last=rows[Number(n)-1]}const state=String(last?.state||'').toLowerCase();if(!last||!['accepted','arrived','picked_up'].includes(state))return alert('There is no active Radar order to cancel.');if(!confirm(`Cancel ${last.merchant||'this order'} in Radar?\n\nThis only updates Radar. You still need to cancel/unassign it in Uber.`))return;try{await api('/api/action',{method:'POST',body:JSON.stringify({state:'cancelled',offerId:last.id})});await refreshData()}catch(e){alert(e.message)}}
 function buildShiftRecap(endedShift){const started=new Date(endedShift?.started_at||endedShift?.startedAt||Date.now()),ended=new Date(endedShift?.ended_at||Date.now()),duration=Math.max(0,(ended-started)/60000),orders=(statsData?.todayCompleted||[]).filter(o=>{const t=new Date(o.delivered_at||o.captured_at);return t>=started&&t<=ended}),earned=orders.reduce((a,o)=>a+Number(o.payout||0),0),rate=duration?earned/(duration/60):0,goal=Number(goals().daily||175),idle=Math.max(0,Number(statsData?.idleMinutes||0)),adv=statsData?.radarAdvantage||{},blocks=[['BREAKFAST',6,10.5],['LUNCH',10.5,14.5],['DINNER',16.5,21],['LATE',21,24]],worked=new Set(orders.map(o=>blockFor(new Date(o.accepted_at||o.captured_at)))),missed=blocks.filter(([b])=>Number(goals().blocks?.[b]||0)>0&&!worked.has(b)).map(([b])=>b),longest=orders.length?orders.reduce((best,o)=>{const mins=(new Date(o.delivered_at)-new Date(o.accepted_at||o.captured_at))/60000;return mins>(best.mins||0)?{merchant:o.merchant,mins}:best},{}):null,leaks=[];if(missed.length)leaks.push(`No completed orders in ${missed.join(' / ')}. Those goal blocks were missed or produced no completions.`);if(idle>=15)leaks.push(`Shift ended with ${Math.round(idle)} minutes idle; review the last waiting pocket and reposition timing.`);if(rate<Number(riderSettings.target_dph||35))leaks.push(`Actual shift pace was ${money(rate)}/online hr versus your ${money(riderSettings.target_dph||35)} target.`);if(longest?.mins>40)leaks.push(`${longest.merchant||'One delivery'} occupied about ${Math.round(longest.mins)} minutes — check whether merchant wait or distance caused it.`);if(!leaks.length)leaks.push('No major execution leak is obvious from the tracked data. Keep collecting location and lifecycle data.');return{earned,duration,orders:orders.length,rate,goal,missed,leaks,adv};}
 function showShiftRecap(endedShift){const r=buildShiftRecap(endedShift);$('recapTitle').textContent='Session complete';$('recapHero').innerHTML='<div style="display:grid;gap:12px"><strong style="font-size:2rem">'+money(r.earned)+'</strong><span>'+Math.round(r.duration)+' min online · '+r.orders+' deliveries</span><span>'+money(r.rate)+'/hr</span></div>';$('recapLeaks').textContent='';$('recapDecisions').textContent='';$('recapNext').textContent='';$('shiftRecap').classList.remove('hidden');}
 let shiftChanging=false;
-async function toggleShift(){if(shiftChanging)return;shiftChanging=true;const btn=$('shiftBtn');if(btn)btn.disabled=true;try{if(shift()){const out=await api('/api/shift',{method:'POST',body:JSON.stringify({action:'end'})});if(!out.shift?.ended_at)throw new Error('Shift end was not confirmed');await pingPresence('shift_end');saveShift(null);if(heartbeat)clearInterval(heartbeat);heartbeat=null;await refreshData().catch(()=>null);render();showShiftRecap(out.shift);return}const out=await api('/api/shift',{method:'POST',body:JSON.stringify({action:'start',vehicle:profile().vehicle})});if(!out.shift?.started_at)throw new Error('Shift start was not confirmed');saveShift({startedAt:out.shift.started_at});await pingPresence('shift_start');startHeartbeat();render();renderMap();refreshData(true);}catch(e){alert(e.message)}finally{shiftChanging=false;if(btn)btn.disabled=false}}
-function startHeartbeat(){if(heartbeat)clearInterval(heartbeat);heartbeat=setInterval(()=>{if(shift()&&document.visibilityState==='visible')pingPresence('heartbeat');renderTelemetry()},30000)}
+async function toggleShift(){if(shiftChanging)return;shiftChanging=true;const btn=$('shiftBtn');if(btn)btn.disabled=true;try{if(shift()){const out=await api('/api/shift',{method:'POST',body:JSON.stringify({action:'end'})});if(!out.shift?.ended_at)throw new Error('Shift end was not confirmed');await pingPresence('shift_end');saveShift(null);matrixAt=0;liveMatrix=null;if(heartbeat)clearInterval(heartbeat);heartbeat=null;await refreshData().catch(()=>null);render();showShiftRecap(out.shift);return}const out=await api('/api/shift',{method:'POST',body:JSON.stringify({action:'start',vehicle:profile().vehicle})});if(!out.shift?.started_at)throw new Error('Shift start was not confirmed');saveShift({startedAt:out.shift.started_at});liveMatrix=null;matrixAt=0;await pingPresence('shift_start');startHeartbeat();render();renderMap();refreshData(true);}catch(e){alert(e.message)}finally{shiftChanging=false;if(btn)btn.disabled=false}}
+function startHeartbeat(){if(heartbeat)clearInterval(heartbeat);heartbeat=setInterval(()=>{if(shift()&&document.visibilityState==='visible')pingPresence('heartbeat').then(()=>renderMap());renderTelemetry()},30000)}
 function updateClock(){const s=shift();if(!s){$('shiftClock').textContent='0:00';return}const sec=Math.floor((Date.now()-new Date(s.startedAt))/1000),h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60);$('shiftClock').textContent=`${h}:${String(m).padStart(2,'0')}`}
 async function testCapture(){try{const p=await getLocation(true).catch(()=>({})),last=offers[0],idleMinutes=last?minsSince(last.captured_at):0,out=await api('/api/capture',{method:'POST',body:JSON.stringify({text:$('testText').value,...p,idleMinutes,vehicle:profile().vehicle,acceptanceRate:riderSettings.acceptance_rate_current,acceptanceRateFloor:riderSettings.acceptance_rate_floor})});alert(`${out.verdict} · ${out.parsed.merchant||'merchant?'} · ${out.rate?`$${Math.round(out.rate.dollarsPerHour)}/hr`:'rate?'}`);await refreshData()}catch(e){alert(e.message)}}
 const onboardSteps=[
@@ -285,7 +322,8 @@ function nextOnboard(){if(onboardStep<onboardSteps.length-1){onboardStep++;rende
 if($('saveDispatchSettings'))$('saveDispatchSettings').onclick=async()=>{
  const value=$('batteryMilesLeft')?.value.trim()||'',miles=value===''?null:Number(value);
  if(miles!==null&&(!Number.isFinite(miles)||miles<0||miles>100))return alert('Enter a valid bike remaining range in miles.');
- const dailyGoal=Number($('radarGoal').value);if(!(dailyGoal>0&&dailyGoal<=10000))return alert('Check daily goal');  const prefs={dailyGoal,calibrationDay:$('calibrationDay')?.value||'2026-09-29',stopTime:$('radarStopTime')?.value||'01:00',batteryMiles:miles,batteryRecordedAt:miles==null?null:new Date().toISOString()};
+ const dailyGoal=Number($('radarGoal').value);if(!(dailyGoal>0&&dailyGoal<=10000))return alert('Check daily goal');
+ const prefs={dailyGoal,calibrationDay:$('calibrationDay')?.value||'2026-09-29',stopTime:$('radarStopTime')?.value||'01:00',batteryMiles:miles,batteryRecordedAt:miles==null?null:new Date().toISOString()};
  savePolicyPrefs(prefs);
  $('saveDispatchSettings').disabled=true;
  try{
@@ -318,8 +356,7 @@ if($('revealToken'))$('revealToken').onclick=()=>{
  button.textContent=visible?'Show token':'Hide token';
  button.setAttribute('aria-pressed',String(!visible));
 };
-if($('copyToken'))$('copyToken').onclick=async()=>{
- const button=$('copyToken');
+for(const button of [$('copyToken'),$('copyAccess')])if(button)button.onclick=async()=>{
  const value=token();
  if(!value){button.textContent='No saved token';setTimeout(()=>button.textContent='Copy token',1800);return;}
  try{
@@ -334,16 +371,16 @@ if($('copyToken'))$('copyToken').onclick=async()=>{
 };
 installScanner({api,getLocation,refresh:()=>refreshData(true),notice});
 $('idleCTA').onclick=async()=>{
- if(mapsTarget()){openRoute('apple');return}
+ if(mapsTarget()){recordAdvice('route_opened');openRoute('apple');return}
  if(recommendation().advice==='GPS STALE'){await pingPresence('manual_sync');await refreshMatrix(true);return}
  $('scanOpen').click();
 };
-if($('saveToken'))$('saveToken').onclick=async()=>{const value=$('token').value.trim();if(!value){alert('Paste your capture token first.');return}localStorage.setItem(TOKEN_KEY,value);$('saveToken').textContent='Saved ✓';$('saveToken').disabled=true;try{await refreshData();$('saveToken').textContent='Saved ✓'}catch{}setTimeout(()=>{$('saveToken').textContent='Save token';$('saveToken').disabled=false},1800)};if($('testBtn'))$('testBtn').onclick=testCapture;if($('quickNext'))$('quickNext').onclick=async()=>{const btn=$('quickNext');if(btn?.disabled)return;btn.disabled=true;try{await mark('next')}finally{btn.disabled=false}};if($('acceptBtn'))$('acceptBtn').onclick=()=>mark('accepted');if($('rejectBtn'))$('rejectBtn').onclick=()=>mark('rejected');if($('cancelOrderBtn'))$('cancelOrderBtn').onclick=cancelActiveOrder;if($('shiftBtn'))$('shiftBtn').onclick=()=>{haptic([25,35,25]);toggleShift()};if($('closeRecap'))$('closeRecap').onclick=()=>$('shiftRecap').classList.add('hidden');if($('recapDone'))$('recapDone').onclick=()=>$('shiftRecap').classList.add('hidden');if($('hudToggle')){const stage=document.querySelector('.radar-stage');stage?.classList.remove('hud-docked');$('hudToggle').setAttribute('aria-expanded','true');$('hudToggle').onclick=()=>{const docked=!stage?.classList.contains('hud-docked');stage?.classList.toggle('hud-docked',docked);$('hudToggle').setAttribute('aria-expanded',String(!docked));setTimeout(()=>{window.dispatchEvent(new Event('resize'));renderMap()},180)}};if($('startPlanRefresh'))$('startPlanRefresh').onclick=async()=>{haptic(18);await pingPresence('manual_sync');await refreshData();renderStartPlan()};if($('routeToTarget'))$('routeToTarget').onclick=()=>{logRecommendation('route_learned');openRoute('apple')};if($('routeApple'))$('routeApple').onclick=()=>{logRecommendation('route_apple');openRoute('apple')};if($('routeGoogle'))$('routeGoogle').onclick=()=>{logRecommendation('route_google');openRoute('google')};if($('chooseZone'))$('chooseZone').onclick=()=>{renderZonePicker();$('zonePicker')?.classList.toggle('hidden')};if($('locateBtn'))$('locateBtn').onclick=async()=>{await getLocation();await centerRadarMap(position);await renderMap()};if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){pingPresence('visible').finally(()=>refreshData(true))}});setInterval(()=>{updateClock();updateServerClock();renderIdleCommand()},1000);setInterval(refreshData,12000);setInterval(()=>{if(shift())quietReview().catch(()=>null)},60000);startHeartbeat();showOnboard();refreshData();getLocation().then(()=>renderMap()).catch(()=>null);render();renderIdleCommand();
+if($('saveToken'))$('saveToken').onclick=async()=>{const value=$('token').value.trim();if(!value){alert('Paste your capture token first.');return}localStorage.setItem(TOKEN_KEY,value);statsAt=settingsAt=matrixAt=lastFeedSync=networkAt=0;liveMatrix=statsData=null;offers=[];$('saveToken').textContent='Saved ✓';$('saveToken').disabled=true;try{await refreshData();$('saveToken').textContent=feedSyncError?'Check token':'Saved ✓'}catch{}setTimeout(()=>{$('saveToken').textContent='Save token';$('saveToken').disabled=false},1800)};if($('testBtn'))$('testBtn').onclick=testCapture;if($('quickNext'))$('quickNext').onclick=async()=>{const btn=$('quickNext');if(btn?.disabled)return;btn.disabled=true;try{await mark('next')}finally{btn.disabled=false}};if($('acceptBtn'))$('acceptBtn').onclick=()=>mark('accepted');if($('rejectBtn'))$('rejectBtn').onclick=()=>mark('rejected');if($('cancelOrderBtn'))$('cancelOrderBtn').onclick=cancelActiveOrder;if($('shiftBtn'))$('shiftBtn').onclick=()=>{haptic([25,35,25]);toggleShift()};if($('closeRecap'))$('closeRecap').onclick=()=>$('shiftRecap').classList.add('hidden');if($('recapDone'))$('recapDone').onclick=()=>$('shiftRecap').classList.add('hidden');if($('hudToggle')){const stage=document.querySelector('.radar-stage');stage?.classList.remove('hud-docked');$('hudToggle').setAttribute('aria-expanded','true');$('hudToggle').onclick=()=>{const docked=!stage?.classList.contains('hud-docked');stage?.classList.toggle('hud-docked',docked);$('hudToggle').setAttribute('aria-expanded',String(!docked));setTimeout(()=>{window.dispatchEvent(new Event('resize'));renderMap()},180)}};if($('startPlanRefresh'))$('startPlanRefresh').onclick=async()=>{haptic(18);await pingPresence('manual_sync');await refreshData();renderStartPlan()};if($('routeToTarget'))$('routeToTarget').onclick=()=>{logRecommendation('route_learned');openRoute('apple')};if($('routeApple'))$('routeApple').onclick=()=>{logRecommendation('route_apple');openRoute('apple')};if($('routeGoogle'))$('routeGoogle').onclick=()=>{logRecommendation('route_google');openRoute('google')};if($('chooseZone'))$('chooseZone').onclick=()=>{renderZonePicker();$('zonePicker')?.classList.toggle('hidden')};if($('locateBtn'))$('locateBtn').onclick=async()=>{await getLocation();await centerRadarMap(position);await renderMap()};if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){pingPresence('visible').finally(()=>refreshData(true))}});setInterval(()=>{updateClock();updateServerClock();renderIdleCommand()},1000);setInterval(()=>{if(!document.hidden&&token())refreshData(false)},8000);startHeartbeat();showOnboard();refreshData();getLocation().then(()=>renderMap()).catch(()=>null);render();renderIdleCommand();
 async function importUberCsv(){const file=$('earningsFile')?.files?.[0];if(!file){$('importStatus').textContent='Choose an Uber CSV first.';return}const text=await file.text(),lines=text.split(/\r?\n/).filter(Boolean);if(lines.length<2){$('importStatus').textContent='CSV appears empty.';return}const parse=line=>{const out=[];let cur='',q=false;for(let i=0;i<line.length;i++){const ch=line[i];if(ch==='"'){if(q&&line[i+1]==='"'){cur+='"';i++}else q=!q}else if(ch===','&&!q){out.push(cur);cur=''}else cur+=ch}out.push(cur);return out};const headers=parse(lines[0]).map(x=>x.trim().toLowerCase());const amountIdx=headers.findIndex(h=>/earnings|amount|fare|payout|net/.test(h)),dateIdx=headers.findIndex(h=>/date|time/.test(h)),tripIdx=headers.findIndex(h=>/trip.*id|uuid|id/.test(h));if(amountIdx<0){$('importStatus').textContent='Could not identify an earnings/amount column.';return}const rows=[];for(const line of lines.slice(1)){const v=parse(line),amount=Number(String(v[amountIdx]||'').replace(/[$,]/g,''));if(!Number.isFinite(amount))continue;rows.push({amount,date:v[dateIdx]||new Date().toISOString(),external_id:v[tripIdx]||undefined,source:'uber_csv'})}$('importEarnings').disabled=true;$('importStatus').textContent=`Importing ${rows.length} rows…`;try{const out=await api('/api/earnings',{method:'POST',body:JSON.stringify({rows})});$('importStatus').textContent=`Imported ${out.saved} earnings rows ✓`;await refreshData()}catch(e){$('importStatus').textContent=e.message}finally{$('importEarnings').disabled=false}}
 if($('importEarnings'))$('importEarnings').onclick=importUberCsv;
 function setTab(name){const current=document.querySelector('.view.active'),next=document.querySelector(`.view[data-view="${name}"]`);if(current===next)return;const order=['live','history','money','plan'],dir=order.indexOf(name)>=order.indexOf(current?.dataset.view)?1:-1;document.documentElement.style.setProperty('--swipe-dir',dir);document.querySelectorAll('.nav-btn').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));current?.classList.add('view-leaving');next?.classList.add('view-entering');requestAnimationFrame(()=>{current?.classList.remove('active','view-leaving');next?.classList.add('active');next?.classList.remove('view-entering')});if(name==='live')setTimeout(()=>renderMap(),260);window.scrollTo({top:0,behavior:'instant'});}
 document.querySelectorAll('.nav-btn').forEach(btn=>btn.onclick=()=>{haptic(12);setTab(btn.dataset.tab)});
-setInterval(()=>{const el=$('syncStatus');if(!el)return;const ok=!!token()&&!feedSyncError&&!statsError&&!matrixError&&Date.now()-lastFeedSync<90000&&Date.now()-matrixAt<90000;el.classList.toggle('ok',ok);el.textContent=!token()?'SETUP':ok?'SYNCED':feedSyncError?'FEED ERROR':statsError?'STATS ERROR':matrixError?'MODEL ERROR':matrixAt?'STALE':'CONNECTING';},1000);
+setInterval(()=>{const el=$('syncStatus');if(!el)return;const ok=!!token()&&!feedSyncError&&!statsError&&!matrixError&&Date.now()-statsAt<100000&&Date.now()-lastFeedSync<90000&&Date.now()-matrixAt<90000;el.classList.toggle('ok',ok);el.textContent=!token()?'SETUP':ok?'SYNCED':feedSyncError?'FEED ERROR':statsError==='Loading'?'LOADING':statsError?'STATS ERROR':matrixError?'MODEL ERROR':matrixAt?'STALE':'CONNECTING';},1000);
 
 document.querySelectorAll('[data-tab-jump]').forEach(b=>b.onclick=()=>setTab(b.dataset.tabJump));
 

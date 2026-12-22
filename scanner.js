@@ -1,17 +1,19 @@
 import {inspectUberScreen} from './lib-screen.js';
 const $=id=>document.getElementById(id);
 export function redNearLabel(data,width,height,{x0,y0,x1,y1}){
- // Look for a saturated red pin beside the label, excluding broad orange heat fields.
- const r=Math.ceil(width*.065),step=Math.max(1,Math.floor(width/500));
- for(const side of [x0-r,x1]){
+ // A red restaurant pin can sit beside, above or below its label. Reject orange fields.
+ const r=width*.075,mid=(x0+x1)/2,step=Math.max(1,Math.floor(width/500));
+ const boxes=[[x0-r,y0-r*.45,x0,y1+r*.45],[x1,y0-r*.45,x1+r,y1+r*.45],
+  [mid-r*.65,y1,mid+r*.65,y1+r*1.4],[mid-r*.65,y0-r*1.4,mid+r*.65,y0]];
+ for(const [l,t,right,bottom] of boxes){
   let n=0;
-  for(let y=Math.max(0,y0-r*.25|0);y<Math.min(height,y1+r*.25);y+=step){
-   for(let x=Math.max(0,side|0);x<Math.min(width,side+r);x+=step){
+  for(let y=Math.max(0,t|0);y<Math.min(height,bottom);y+=step){
+   for(let x=Math.max(0,l|0);x<Math.min(width,right);x+=step){
     const i=(y*width+x)*4;
-    if(data[i]>165&&data[i+1]<70&&data[i+2]>20&&data[i+2]<110)n++;
+    if(data[i]>155&&data[i+1]<60&&data[i+2]>28&&data[i+2]<115&&data[i+2]>data[i+1]+20)n++;
    }
   }
-  if(n*step*step>width*width*.00036)return true;
+  if(n*step*step>width*width*.00065)return true;
  }
  return false;
 }
@@ -48,7 +50,8 @@ export function installScanner({api,getLocation,refresh,notice}){
   if(!reading){consumed=false;field.value='';status.textContent='';file.value='';$('pinList').replaceChildren();kind.value=$('idleCTA').textContent==='Scan map'&&!$('idleCTA').hidden?'heatmap':'offer'}
   preview();reader.showModal();
  };
- field.oninput=kind.onchange=preview;
+ field.oninput=()=>{if(/finding (trips|deliveries)|you['’]re online/i.test(field.value)&&inspectUberScreen(field.value).kind==='unknown')kind.value='heatmap';preview()};
+ kind.onchange=preview;
  file.onchange=async()=>{
   const f=file.files[0];if(!f)return;
   field.value='';$('pinList').replaceChildren();reading=true;file.disabled=true;field.disabled=true;preview();
@@ -67,7 +70,7 @@ export function installScanner({api,getLocation,refresh,notice}){
   finally{file.disabled=false;field.disabled=false;reading=false;preview()}
  };
  btn.onclick=async()=>{
-  if(btn.disabled)return;
+  if(btn.disabled)return;if(!localStorage.getItem('radar_token')){status.textContent='Add your capture token in Settings before saving.';return}
   btn.disabled=true;reading=true;status.textContent='Saving…';
   const map=kind.value==='heatmap',text=field.value,redLabels=[...$('pinList').querySelectorAll(':checked')].map(x=>x.value);
   try{

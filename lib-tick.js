@@ -1,5 +1,7 @@
 import {bodyOf,claimTick,requireToken} from './api/_shared.js';
 import {evaluate} from './lib-intelligence.js';
+import {locate} from './lib-location.js';
+import feed from './api/feed.js';
 import stats from './api/stats.js';
 
 export async function tick(req,res){
@@ -12,7 +14,12 @@ export async function tick(req,res){
  const driver=requireToken(internal,res);if(!driver)return;
  const r=await evaluate(driver,Date.now(),'scheduler');
  if(!claim.probe)return res.status(200).json({action:r.action,logged:r.logged});
- let status=0,orders=null,captured=null;
+ let status=0,orders=null,captured=null,feedStatus=0,quickPay,quickCount;
+ const then=Date.now();
+ await feed({...internal,query:{hours:'168',compact:'1'}},{setHeader(){},status(n){feedStatus=n;return this},json(d){quickPay=d.summary?.todayCapturedEarnings;quickCount=d.summary?.todayOrders}});
+ const feedMs=Date.now()-then;
  await stats(internal,{setHeader(){},status(n){status=n;return this},json(d){orders=d.todayOrders;captured=d.todayCapturedEarnings}});
- return res.status(status===200?200:503).json({status,orders,captured,action:r.action,version:r.evidence.version,goal:r.evidence.goal,forecast:r.evidence.forecast.status});
+ // Fixed public intersection for a read-only provider check. Never write a synthetic GPS fix.
+ const intersection=await locate('Westwood Blvd & Wilshire Blvd, Los Angeles',{lat:34.06,lng:-118.44},[],2);
+ return res.status(status===200&&feedStatus===200&&quickPay===captured&&quickCount===orders?200:503).json({status,orders,captured,feedStatus,feedMs,quickPay,quickCount,intersectionLookup:!!intersection,action:r.action,version:r.evidence.version,goal:r.evidence.goal,forecast:r.evidence.forecast.status});
 }

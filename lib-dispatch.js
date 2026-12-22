@@ -9,8 +9,10 @@ const usd=x=>'$'+Math.max(0,val(x)).toFixed(2);
 const decay=(at,now)=>Math.exp(-Math.max(0,now-at)/(10*DAY));
 const actualMinutes=(a,b)=>clamp((b-a)/MIN,0,180);
 const BLOCKS=['BREAKFAST','LUNCH','AFTERNOON','DINNER','LATE','OFF-PEAK'];
+const formatters=new Map();
 export function dispatchBlock(date,timezone='America/Los_Angeles'){
- const parts=new Intl.DateTimeFormat('en-US',{timeZone:timezone,hourCycle:'h23',hour:'2-digit',minute:'2-digit'}).formatToParts(new Date(date));
+ if(!formatters.has(timezone))formatters.set(timezone,new Intl.DateTimeFormat('en-US',{timeZone:timezone,hourCycle:'h23',hour:'2-digit',minute:'2-digit'}));
+ const parts=formatters.get(timezone).formatToParts(new Date(date));
  const h=Number(parts.find(p=>p.type==='hour')?.value||0)+Number(parts.find(p=>p.type==='minute')?.value||0)/60;
  return h>=6&&h<10.5?'BREAKFAST':h>=10.5&&h<14.5?'LUNCH':h>=14.5&&h<16.5?'AFTERNOON':h>=16.5&&h<21?'DINNER':h>=21||h<1?'LATE':'OFF-PEAK';
 }

@@ -284,3 +284,12 @@ body .live-map-view.active #todayEarned{font-size:clamp(16px,4.8vw,22px)!importa
  body .live-map-view.active #activeOrderBadge{top:116px}
 }
 #lastDestination{display:block;overflow-wrap:anywhere}
+#radarMap,#map{background:#10181f}
+.opsLinks{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+@media(max-width:430px){
+ .app-header{padding-inline:10px!important}.app-header .brand,.app-header .header-status{gap:5px}
+ .app-header .status-online,.app-header .sync-dot{padding:4px 6px!important;font-size:10px!important;letter-spacing:0!important}
+ .app-header #scanOpen{padding:7px 9px}
+}
+@media(max-width:355px){.app-header .brand h1{font-size:17px}.app-header .status-online i{display:none}}
+.history-main b,.capture-offer-main b{white-space:normal;overflow-wrap:anywhere;text-overflow:clip}

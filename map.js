@@ -1,9 +1,10 @@
+import {darkBase} from './dark-map.js';
 let maplibregl=null;
 async function loadMapLibre(){
  if(maplibregl)return maplibregl;
  const sources=['https://cdn.jsdelivr.net/npm/maplibre-gl@6.10.0/+esm','https://unpkg.com/maplibre-gl@6.10.0/dist/maplibre-gl.mjs'];
  let last;
- for(const src of sources){try{maplibregl=await import(src);return maplibregl}catch(e){last=e;console.warn('Radar map library source failed',src,e)}}
+ for(const src of sources){try{const mod=await import(src);maplibregl=mod.default||mod;if(maplibregl.Map)return maplibregl;maplibregl=null}catch(e){last=e;console.warn('Radar map library source failed',src,e)}}
  throw last||new Error('Map library unavailable');
 }
 
@@ -17,13 +18,13 @@ const escapeHtml=(value='')=>String(value).replace(/[&<>"']/g,m=>({'&':'&amp;','
 
 export function initRadarMap(){
  if(ready)return ready;
- ready=(async()=>{await loadMapLibre();return new Promise((resolve,reject)=>{
+ ready=(async()=>{const [,style]=await Promise.all([loadMapLibre(),darkBase()]);return new Promise((resolve,reject)=>{
   try{
    const container=document.getElementById('radarMap');
    if(!container)throw new Error('radarMap container missing');
    map=new maplibregl.Map({
     container,
-    style:'https://tiles.openfreemap.org/styles/liberty',
+    style,
     center:DEFAULT_CENTER,
     zoom:14.1,
     attributionControl:false
@@ -31,8 +32,10 @@ export function initRadarMap(){
    map.addControl(new maplibregl.AttributionControl({compact:true}),'bottom-right');
    map.on('load',()=>{
     map.addSource('radar-cells',{type:'geojson',data:fc()});
-    map.addLayer({id:'radar-cells-fill',type:'fill',source:'radar-cells',paint:{'fill-color':['interpolate',['linear'],['coalesce',['get','score'],0],0,'#ff625e',45,'#ffb341',70,'#c8e84d',100,'#5df28f'],'fill-opacity':['interpolate',['linear'],['coalesce',['get','confidence'],.1],0,.08,1,.28]}});
-    map.addLayer({id:'radar-cells-line',type:'line',source:'radar-cells',paint:{'line-color':['interpolate',['linear'],['coalesce',['get','score'],0],0,'#ff625e',55,'#ffb341',100,'#5df28f'],'line-width':1.2,'line-opacity':.5}});
+    map.addLayer({id:'radar-cells-fill',type:'fill',source:'radar-cells',paint:{'fill-color':['interpolate',['linear'],['coalesce',['get','score'],0],0,'#ff625e',45,'#ffb341',70,'#c8e84d',100,'#5df28f'],'fill-opacity':['interpolate',['linear'],['coalesce',['get','confidence'],.1],0,.17,1,.44]}});
+    map.addLayer({id:'radar-cells-line',type:'line',source:'radar-cells',paint:{'line-color':['interpolate',['linear'],['coalesce',['get','score'],0],0,'#ff625e',55,'#ffb341',100,'#5df28f'],'line-width':1.6,'line-opacity':.85}});
+    const firstLabel=style.layers.find(l=>l.type==='symbol')?.id;
+    if(firstLabel){map.moveLayer('radar-cells-fill',firstLabel);map.moveLayer('radar-cells-line',firstLabel)}
     map.addSource('radar-pickups',{type:'geojson',data:fc(),cluster:true,clusterMaxZoom:16,clusterRadius:34});
     map.addLayer({id:'pickup-clusters',type:'circle',source:'radar-pickups',filter:['has','point_count'],paint:{'circle-color':'#00dca0','circle-radius':['step',['get','point_count'],14,4,18,10,22,25,27],'circle-opacity':.92,'circle-stroke-color':'#d9fff3','circle-stroke-width':1.5}});
     map.addLayer({id:'pickup-cluster-count',type:'symbol',source:'radar-pickups',filter:['has','point_count'],layout:{'text-field':['get','point_count_abbreviated'],'text-size':11},paint:{'text-color':'#001d16'}});
@@ -84,7 +87,7 @@ export function initRadarMap(){
 
 export async function updateRadarMap({features=[],position=null,destination=null,target=null,history=[],restaurants=[],origins=[],destinationCells=[],pickupEstimates=[],merchantFlows=[],fit=false}={}){
  await initRadarMap();
- map.getSource('radar-cells')?.setData(fc(features));
+ if(map._radarCells!==features){map.getSource('radar-cells')?.setData(fc(features));map._radarCells=features}
  map.getSource('radar-inferred-pickups')?.setData(fc(pickupEstimates.filter(validPoint).map(p=>({type:'Feature',properties:{merchant:p.merchant},geometry:{type:'Point',coordinates:[Number(p.lng),Number(p.lat)]}}))));
  map.getSource('radar-destination-cells')?.setData(fc(destinationCells.filter(validPoint).map(p=>({type:'Feature',properties:{count:p.count,block:p.block,merchants:merchantFlows.filter(f=>f.lat===p.lat&&f.lng===p.lng&&f.block===p.block).slice(0,5).map(f=>f.merchant+' ('+f.count+')').join(' · ')},geometry:{type:'Point',coordinates:[Number(p.lng),Number(p.lat)]}}))));
  const restaurantFeatures=(restaurants||[]).filter(validPoint).map(r=>({type:'Feature',properties:{name:r.name||'Restaurant',amenity:r.amenity||'food'},geometry:{type:'Point',coordinates:[Number(r.lng),Number(r.lat)]}}));
@@ -102,7 +105,7 @@ export async function updateRadarMap({features=[],position=null,destination=null
   map.getSource('radar-target')?.setData(fc());
   map.getSource('radar-route')?.setData(fc());
  }
- requestAnimationFrame(()=>map?.resize());
+
 }
 
 export async function centerRadarMap(position){

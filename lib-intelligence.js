@@ -34,6 +34,7 @@ export function outcomeHistory(input){
 export async function evaluate(driver,now=Date.now(),source='foreground'){
  const input=await loadInputs(driver,now),data=exposureData(input);
  const {logs}=input;
+ const ui=source==='foreground'?await select('recommendation_logs?driver_id=eq.'+driver+'&context=in.(ui_displayed,ui_route_opened)&order=created_at.desc&limit=150&select=context,action,evidence').catch(()=>[]):[];
  const pending=logs.map(l=>[l,evaluateWindow(l,data,now)]).filter(([,out])=>out).slice(0,12);
  await Promise.all(pending.map(async ([l,out])=>{
   await patch('recommendation_logs?id=eq.'+l.id+'&driver_id=eq.'+driver+'&outcome_evaluated_at=is.null',out);
@@ -51,7 +52,8 @@ export async function evaluate(driver,now=Date.now(),source='foreground'){
   }catch(err){if(/23505|minute_model_once/.test(err.message))logged=true;else throw err}
  }
  return {action,reason,evidence,logged,asOf:new Date(now).toISOString(),decisions:outcomeHistory(input),history:logs.slice(0,90).map(l=>({
-  at:l.created_at,action:l.action,reason:l.reason,p5:l.evidence?.next5Probability,models:l.evidence?.models?.map(x=>x.p5),
+  at:l.created_at,action:l.action,reason:l.reason,
+  display:ui.find(j=>j.evidence?.minuteKey===l.evidence?.minuteKey&&j.action===l.action)?.context?.slice(3),p5:l.evidence?.next5Probability,models:l.evidence?.models?.map(x=>x.p5),
   outcome:l.outcome_evaluated_at?l.outcome_qualified_offer:null,source:l.source}))};
 }
 

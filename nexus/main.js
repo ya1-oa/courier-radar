@@ -8,15 +8,16 @@ import {MATRICES,missing} from './matrices.js';
 import {matrixView} from './matrix-view.js';
 import {ALGORITHMS,STATUS} from './registry.js';
 import {system,inspector,algorithmPane,maturityPane,forecastPane,decisionPane,telemetryPane} from './panels.js';
+import {neuralPane} from './neural.js';
 import {marketCellFor} from '../lib-network.js';
 import {money,fix,int,age,clock,title,cellName,dayLabel,stamp} from './format.js';
 
 const PREFS='radar_nexus';
 const saved=(()=>{try{return JSON.parse(localStorage.getItem(PREFS))||{}}catch{return {}}})();
 const tall=innerHeight>=1200,phone=innerWidth<=900;
-const ui={layer:LAYERS.some(l=>l.id===saved.layer)?saved.layer:'arrivals',block:null,days:null,selected:null,algorithm:null,matrix:saved.matrix||'features',tab:saved.tab||(phone?'algorithms':'matrices'),target:saved.target||.3,flows:false,moves:false,
+const ui={layer:LAYERS.some(l=>l.id===saved.layer)?saved.layer:'arrivals',block:null,days:null,selected:null,algorithm:null,matrix:saved.matrix||'features',tab:saved.tab||(phone?'algorithms':'matrices'),target:saved.target||.3,task:'arrival',member:0,flows:false,moves:false,
  dock:phone||(saved.dock??tall),left:saved.left??true,right:saved.right??true,full:false,sizes:saved.sizes||{}};
-const data={pulse:null,live:null,history:null,stats:null};
+const data={pulse:null,live:null,history:null,stats:null,neural:null};
 let map=null,cells=new Map(),allCells=new Map(),fitted=false,scaleNow=null;
 const save=()=>{try{localStorage.setItem(PREFS,JSON.stringify({layer:ui.layer,matrix:ui.matrix,tab:ui.tab,target:ui.target,dock:ui.dock,left:ui.left,right:ui.right,sizes:ui.sizes}))}catch{}};
 
@@ -37,12 +38,13 @@ function flush(){
  if(d.has('paint'))paint();if(d.has('scene'))scene();
  if(d.has('strip'))strip();if(d.has('left'))left();if(d.has('right'))right();if(d.has('time'))time();if(d.has('pane'))pane();
 }
-const filterText=()=>[ui.block?title(ui.block):'All blocks',ui.days&&data.history?(ui.days[0]===ui.days[1]?dayLabel(data.history.days[ui.days[0]].day):dayLabel(data.history.days[ui.days[0]].day)+' to '+dayLabel(data.history.days[ui.days[1]].day)):'30 days'].join(', ');
-const view=()=>({...data,...ui,layer:layer(ui.layer),cells,allCells,client,resources:RESOURCES,filterText:filterText(),filtered:!!(ui.block||ui.days),wait:name=>client.state[name].error?RESOURCES[name].label+' unavailable: '+client.state[name].error+'. Retrying automatically.':'Loading '+RESOURCES[name].label.toLowerCase()+'.',select,setTarget:t=>{ui.target=t;save();later('pane','right')},pickAlgorithm});
+const filterText=()=>[ui.block?title(ui.block):'All blocks',ui.days&&data.history?(ui.days[0]===ui.days[1]?dayLabel(data.history.days[ui.days[0]].day):dayLabel(data.history.days[ui.days[0]].day)+' to '+dayLabel(data.history.days[ui.days[1]].day)):'90 days'].join(', ');
+const view=()=>({...data,...ui,layer:layer(ui.layer),cells,allCells,client,resources:RESOURCES,filterText:filterText(),filtered:!!(ui.block||ui.days),wait:name=>client.state[name].error?RESOURCES[name].label+' unavailable: '+client.state[name].error+'. Retrying automatically.':'Loading '+RESOURCES[name].label.toLowerCase()+'.',select,setNet:x=>{Object.assign(ui,x);later('pane')},setTarget:t=>{ui.target=t;save();later('pane','right')},pickAlgorithm});
 
 function rebuild(){
  const src={history:data.history,live:data.live};allCells=buildCells(src,{});
  cells=ui.block||ui.days?buildCells(src,{block:ui.block,days:ui.days}):allCells;
+ for(const n of data.neural?.cells||[])for(const m of new Set([cells,allCells]))if(m.has(n.id))m.get(n.id).neural=n;
  map?.setCells(cells);
  if(map&&!fitted){const seen=[...allCells.values()].filter(c=>c.observed).sort((a,b)=>b.minutes-a.minutes);if(seen.length){fitted=true;fit(false)}}
 }
@@ -63,7 +65,7 @@ function paint(){
 function legend(l,sc,name){
  const c=h('canvas',{width:240,height:9}),x=c.getContext('2d');for(let i=0;i<240;i++){x.fillStyle=ramp(name,i/239);x.fillRect(i,0,1,9)}
  fill($('legend'),h('h2',chip(l.kind),l.name,h('small',l.unit)),sc.n?[c,h('div.ends',h('span',l.format(sc.lo)),h('span',int(sc.n)+' cells'),h('span',(sc.capped?'≥ ':'')+l.format(sc.hi)))]:h('p.empty',data.history||data.live?'No cell has a value for this layer.':'Waiting for data.'),
-  h('p.note',l.filtered?filterText():l.kind==='external'?'Catalogue, not demand':['lambda','rate','p5','destination'].includes(l.id)?'7 days. The time filter does not apply.':['score','confidence'].includes(l.id)?'30 days, current time block':'Time filter does not apply'),
+  h('p.note',l.filtered?filterText():l.kind==='external'?'Catalogue, not demand':['neural','disagreement'].includes(l.id)?'Shadow only: not used for advice':['lambda','rate','p5','destination'].includes(l.id)?'90 days. The time filter does not apply.':['score','confidence'].includes(l.id)?'90 days, current time block':'Time filter does not apply'),
   h('div.keys',h('span',h('i.gate'),'Passes gate: 30 min and 3 offers'),h('span',h('i.low',{style:'border-style:solid;border-color:#6f7a82'}),'Seen, no value for this layer'),h('span',h('i',{style:'border-color:#2b3338'}),'Never observed: demand unknown'),data.live?.evidence.candidates.length?h('span',h('i',{style:'border-color:#ffd2ae'}),'Area compared for repositioning'):null));
 }
 function scene(){
@@ -110,17 +112,17 @@ function pickAlgorithm(id){
 function right(){const v=view(),el=$('right'),top=el.scrollTop,same=el.dataset.cell===String(ui.selected);fill(el,...(ui.selected?inspector(v):system(v)));el.dataset.cell=ui.selected;el.scrollTop=same?top:0}
 function select(id,move=false){
  ui.selected=id===ui.selected&&!move?null:id;ui.linked=null;if(ui.selected&&!ui.right&&!ui.full){ui.right=true;layout()}
- map?.select(ui.selected,move);lab?.view.focus(ui.selected);later('right','scene');
+ map?.select(ui.selected,move);lab?.view.focus(ui.selected);later('right','scene');if(ui.tab==='neural')later('pane');
 }
 function time(){
  const his=data.history;if(!his)return;const top=Math.max(1,...his.days.map(d=>d.minutes));
  fill($('time'),h('div.blocks',{role:'group','aria-label':'Time block'},[null,...his.blocks].map(b=>h('button',{type:'button','aria-pressed':String(ui.block===b),onclick:()=>{ui.block=b;later('cells','time','right')}},b?title(b):'All day'))),
-  h('div',{id:'days',role:'group','aria-label':'Workdays. Bar height is verified exposure.'},his.days.map((d,i)=>{const on=!ui.days||i>=ui.days[0]&&i<=ui.days[1];return h('button',{type:'button',class:on?'':'off','aria-label':dayLabel(d.day)+', '+fix(d.minutes,0)+' verified minutes','aria-pressed':String(!!ui.days&&on),
+  h('div',{id:'days',role:'group','aria-label':'Workdays. Bar height is idle time.'},his.days.map((d,i)=>{const on=!ui.days||i>=ui.days[0]&&i<=ui.days[1];return h('button',{type:'button',class:on?'':'off','aria-label':dayLabel(d.day)+', '+fix(d.minutes,0)+' idle minutes','aria-pressed':String(!!ui.days&&on),
    onclick:e=>{ui.days=e.shiftKey&&ui.days?[Math.min(ui.days[0],i),Math.max(ui.days[1],i)]:ui.days&&ui.days[0]===i&&ui.days[1]===i?null:[i,i];later('cells','time','right')},
-   onmousemove:e=>showTip(e.clientX,e.clientY-90,h('b',dayLabel(d.day)),h('div',fix(d.minutes,0)+' verified min, '+d.arrivals+' offers'),h('div',d.completed+' completed, '+money(d.paid))),onmouseleave:hideTip},h('i',{style:'height:'+(100*d.minutes/top)+'%'}))})),
-  ui.days||ui.block?h('button',{type:'button',style:'align-self:center',onclick:()=>{ui.days=ui.block=null;later('cells','time','right')}},'Clear'):null,h('span.range',{title:'Click a bar for one workday. Shift-click extends the range.'},ui.days?filterText().split(', ').slice(1).join(', '):'Last 30 days'));
+   onmousemove:e=>showTip(e.clientX,e.clientY-90,h('b',dayLabel(d.day)),h('div',fix(d.minutes,0)+' idle min, '+d.arrivals+' offers'),h('div',d.completed+' completed, '+money(d.paid))),onmouseleave:hideTip},h('i',{style:'height:'+(100*d.minutes/top)+'%'}))})),
+  ui.days||ui.block?h('button',{type:'button',style:'align-self:center',onclick:()=>{ui.days=ui.block=null;later('cells','time','right')}},'Clear'):null,h('span.range',{title:'Click a bar for one workday. Shift-click extends the range.'},ui.days?filterText().split(', ').slice(1).join(', '):'Last 90 days'));
 }
-const TABS=[['matrices','Matrices'],['algorithms','Algorithms'],['maturity','Evidence and maturity'],['forecasts','Forecasts'],['decisions','Decisions'],['telemetry','Telemetry']];
+const TABS=[['matrices','Matrices'],['algorithms','Algorithms'],['maturity','Evidence and maturity'],['forecasts','Forecasts'],['decisions','Decisions'],['neural','Neural network'],['telemetry','Telemetry']];
 let lab=null;
 function matrixPane(){
  const ctx={...data,cells:allCells},def=MATRICES.find(m=>m.id===ui.matrix)||MATRICES[0],alg=ALGORITHMS.find(a=>a.id===ui.algorithm),m=data[def.needs]?def.build(ctx):null;
@@ -144,7 +146,7 @@ function pane(){
  $('tabs').querySelectorAll('[role=tab]').forEach(b=>b.setAttribute('aria-selected',String(ui.dock&&b.dataset.tab===ui.tab)));
  if(!ui.dock||ui.full)return;
  const el=$('pane'),v=view(),same=el.dataset.tab===ui.tab,top=el.scrollTop,left=el.scrollLeft;
- const next={matrices:matrixPane,algorithms:()=>algorithmPane(v),maturity:()=>maturityPane(v),forecasts:()=>forecastPane(v),decisions:()=>decisionPane(v),telemetry:()=>telemetryPane(v)}[ui.tab]();
+ const next={matrices:matrixPane,algorithms:()=>algorithmPane(v),maturity:()=>maturityPane(v),forecasts:()=>forecastPane(v),decisions:()=>decisionPane(v),neural:()=>neuralPane(v),telemetry:()=>telemetryPane(v)}[ui.tab]();
  if(el.firstChild!==next)fill(el,next);el.dataset.tab=ui.tab;if(same){el.scrollTop=top;el.scrollLeft=left}else el.scrollTop=0;
  if(ui.tab==='matrices'){lab.view.set(lab.view.matrix,lab.def.kind,true);lab.view.focus(ui.selected)}
 }

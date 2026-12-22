@@ -1,12 +1,15 @@
 // Read-only data for the operations terminal. Nothing here writes, so watching the terminal never changes the model.
-// Three resources, by cost: pulse (latest rows), live (decision model, 7 days), history (30-day aggregates).
+// Three resources, by cost: pulse (latest rows), live (decision model), history (aggregates), both over 90 days.
 import {select,newest} from './api/_shared.js';
 import {loadInputs,outcomeHistory} from './lib-intelligence.js';
 import {matrix,exposureData,estimator} from './lib-matrix.js';
 import {forecastEarnings} from './lib-forecast.js';
 import {marketCellFor,cellFeature,buildOpportunityCells,normalizeVehicle} from './lib-network.js';
+import {idleTime} from './lib-exposure.js';
 import {dispatchBlock,dispatchZone} from './lib-dispatch.js';
 import {finished,working,periods,workday,finalTime,unionMinutes} from './lib-shift.js';
+import {quality,historyOf,featuresAt,FEATURES as INPUTS} from './lib-dataset.js';
+import {activeModels,prepare,predict,scale,shadowScore} from './lib-neural.js';
 import {correlation,scoreWindows,arrivalPosterior} from './lib-posterior.js';
 
 const M=60000,DAY=86400000,at=o=>Date.parse(o?.captured_at);
@@ -50,7 +53,7 @@ export function buildLive(input){
  const runs=logs.slice().sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
  const eligible=runs.filter(l=>l.evidence?.next5Probability!=null&&!l.outcome_evaluated_at);
  return {
-  asOf:new Date(now).toISOString(),windowDays:7,timings:marks,vehicle,action,reason,
+  asOf:new Date(now).toISOString(),windowDays:90,timings:marks,vehicle,action,reason,
   evidence:{...e,candidates:e.candidates.map(c=>({...c,cell:marketCellFor(c.lat,c.lng,vehicle)})),forecast,heatmap:e.heatmap&&{capturedAt:e.heatmap.capturedAt,matches:e.heatmap.matches.length}},
   cells,shift:shift&&{startedAt:shift.started_at,vehicle:shift.vehicle},
   ping:ping&&{at:ping.captured_at,...g,cell:g&&marketCellFor(g.lat,g.lng,vehicle),zone:g&&dispatchZone(g.lat,g.lng)},
@@ -68,10 +71,10 @@ export function buildLive(input){
 const HISTORY_FIELDS={
  offers:'id,state,merchant,payout,miles,eta_minutes,final_payout,captured_at,lat,lng,offer_kind,stack_count,is_shop,item_count,vehicle',
  events:'offer_id,event,captured_at,lat,lng',pings:'captured_at,lat,lng,event,vehicle',
- logs:'created_at,action,y:outcome_qualified_offer,scored:outcome_evaluated_at,origin_lat,origin_lng,v:evidence->>version,p:evidence->next5Probability,m0:evidence->models->0->p5,m1:evidence->models->1->p5,m2:evidence->models->2->p5,w0:evidence->models->0->weight,w1:evidence->models->1->weight,w2:evidence->models->2->weight,earned:evidence->todayEarned,minutes:evidence->forecast->minutes,p10:evidence->forecast->p10,median:evidence->forecast->median,p90:evidence->forecast->p90'
+ logs:'created_at,action,y:outcome_qualified_offer,scored:outcome_evaluated_at,origin_lat,origin_lng,v:evidence->>version,p:evidence->next5Probability,m0:evidence->models->0->p5,m1:evidence->models->1->p5,m2:evidence->models->2->p5,w0:evidence->models->0->weight,w1:evidence->models->1->weight,w2:evidence->models->2->weight,earned:evidence->todayEarned,minutes:evidence->forecast->minutes,np:evidence->neural->p5,sp:evidence->neural->statisticalP5,nv:evidence->neural->>version,p10:evidence->forecast->p10,median:evidence->forecast->median,p90:evidence->forecast->p90'
 };
-export async function loadHistory(driver,now=Date.now()){
- const since=new Date(now-30*DAY).toISOString(),f='?driver_id=eq.'+driver,failures=[];
+export async function loadHistory(driver,now=Date.now(),days=90){
+ const since=new Date(now-days*DAY).toISOString(),f='?driver_id=eq.'+driver,failures=[];
  // A failed source is reported by name. Its panel says unavailable instead of showing an empty result.
  const guard=(source,p)=>p.catch(()=>{failures.push(source);return null});
  const read=(table,fields,limit)=>newest(table+f+'&captured_at=gte.'+since+'&order=captured_at.desc,id.desc&select='+fields,limit);
@@ -93,7 +96,7 @@ export function independentWindows(logs){
  let until=0;const rows=[];
  for(const l of [...logs].sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at))){
   const t=Date.parse(l.created_at);
-  if(!l.scored||t<until||l.v!=='matrix-3'||l.p==null||l.y==null||[l.m0,l.m1,l.m2].some(x=>x==null))continue;
+  if(!l.scored||t<until||l.v!=='matrix-4'||l.p==null||l.y==null||[l.m0,l.m1,l.m2].some(x=>x==null))continue;
   rows.push({at:t,p:+l.p,models:[+l.m0,+l.m1,+l.m2],y:Number(l.y),origin:{lat:l.origin_lat,lng:l.origin_lng}});until=t+5*M;
  }
  return rows;
@@ -103,7 +106,7 @@ export function buildHistory({now,offers,events,pings,shifts,logs,merchants,vehi
  const {marks,run}=clock(),cellOf=o=>{const g=point(o);return g&&marketCellFor(g.lat,g.lng,vehicle)};
  const data=run('exposure',()=>exposureData({offers,events,pings,shifts,now}));
  const cells=[],cellIndex=new Map(),index=id=>{if(!cellIndex.has(id)){cellIndex.set(id,cells.length);cells.push(id)}return cellIndex.get(id)};
- const days=[],dayIndex=new Map(),dayOf=t=>{const d=workday(t);if(!dayIndex.has(d)){dayIndex.set(d,days.length);days.push({day:d,minutes:0,arrivals:0,captures:0,completed:0,paid:0,online:0})}return dayIndex.get(d)};
+ const days=[],dayIndex=new Map(),dayOf=t=>{const d=workday(t);if(!dayIndex.has(d)){dayIndex.set(d,days.length);days.push({day:d,minutes:0,unplaced:0,arrivals:0,captures:0,completed:0,paid:0,online:0})}return dayIndex.get(d)};
  for(const x of [...shifts.flatMap(s=>[s.started_at,s.ended_at].filter(Boolean).map(Date.parse)),...offers.map(at),...events.map(at),...pings.map(at)].sort((a,b)=>a-b))dayOf(x);
  const byOffer=new Map();for(const e of events){if(!byOffer.has(e.offer_id))byOffer.set(e.offer_id,[]);byOffer.get(e.offer_id).push(e)}
  // Sparse cell x workday x time-block tensor. A missing entry is unobserved; it is never written as zero.
@@ -112,21 +115,21 @@ export function buildHistory({now,offers,events,pings,shifts,logs,merchants,vehi
   if(!cube.has(key))cube.set(key,{k,minutes:0,arrivals:0,pay:0,eta:0,captures:0,completed:0,paid:0,dropoffs:0,dropPaid:0});
   return cube.get(key);
  };
- const spanAt=new Map(),transitions=new Map(),flows=new Map();
+ const transitions=new Map(),flows=new Map();
  run('tensor',()=>{
   for(const s of data.spans){
-   const a=cellOf(s.a),b=cellOf(s.b),mid=(s.l+s.r)/2;
-   // An interval that crosses a boundary is split at its midpoint: GPS does not say where the crossing was.
-   for(const [cell,l,r] of a===b?[[a,s.l,s.r]]:[[a,s.l,mid],[b,mid,s.r]]){
-    const m=(r-l)/M;slot(cell,l).minutes+=m;days[dayOf(l)].minutes+=m;
-   }
-   const h=Math.floor(s.l/M);for(let i=h;i<=Math.floor(s.r/M);i++){if(!spanAt.has(i))spanAt.set(i,[]);spanAt.get(i).push(s)}
-   if(s.l===at(s.a)&&s.r===at(s.b)){const k=index(a)+','+index(b);transitions.set(k,(transitions.get(k)||0)+1)}
+   days[dayOf(s.l)].minutes+=(s.r-s.l)/M;
+   // Idle time without a known place counts for the day but belongs to no cell.
+   if(!s.located){days[dayOf(s.l)].unplaced+=(s.r-s.l)/M;continue}
+   const a=cellOf(s.a),b=cellOf(s.b),mid=a===b?s.r:Math.max(s.l,Math.min(s.r,(at(s.a)+at(s.b))/2));
+   // A wait that crosses a boundary is split halfway between its two fixes: GPS does not say where the crossing was.
+   for(const [cell,l,r] of [[a,s.l,mid],[b,mid,s.r]])if(r>l)slot(cell,l).minutes+=(r-l)/M;
   }
-  const covered=t=>(spanAt.get(Math.floor(t/M))||[]).some(s=>t>=s.l&&t<=s.r),arrivals=new Set(data.arrivals);
+  for(const [a,b] of data.idle.hops){const k=index(cellOf(a))+','+index(cellOf(b));transitions.set(k,(transitions.get(k)||0)+1)}
+  const arrivals=new Set(data.arrivals),placed=o=>data.spans.some(s=>s.located&&at(o)>s.l&&at(o)<=s.r);
   for(const o of offers){
    const t=at(o),cell=cellOf(o),d=days[dayOf(t)];d.captures++;
-   const matched=arrivals.has(o)&&covered(t);if(matched)d.arrivals++;
+   const counted=arrivals.has(o),matched=counted&&placed(o);if(counted)d.arrivals++;
    if(!cell)continue;
    const c=slot(cell,t);c.captures++;
    if(matched){c.arrivals++;c.pay+=+o.payout;c.eta+=+o.eta_minutes}
@@ -154,7 +157,7 @@ export function buildHistory({now,offers,events,pings,shifts,logs,merchants,vehi
  let n=0,T=0;const seen=new Set(),firstDay=new Map();
  for(const {k,minutes} of cube.values())if(minutes>0)firstDay.set(k[0],Math.min(firstDay.get(k[0])??1e9,k[1]));
  days.forEach((d,i)=>{n+=d.arrivals;T+=d.minutes;for(const [c,x] of firstDay)if(x===i)seen.add(c);const p=arrivalPosterior(n,T);
-  Object.assign(d,{online:r2(d.online),minutes:r2(d.minutes),paid:r2(d.paid),cumulative:{arrivals:n,minutes:r2(T),mean:r4(p.mean),lo:r4(p.lo),hi:r4(p.hi),cells:seen.size}})});
+  Object.assign(d,{online:r2(d.online),minutes:r2(d.minutes),unplaced:r2(d.unplaced),paid:r2(d.paid),cumulative:{arrivals:n,minutes:r2(T),mean:r4(p.mean),lo:r4(p.lo),hi:r4(p.hi),cells:seen.size}})});
  const windows=logs?independentWindows(logs):[],validation=logs?run('validation',()=>scoreWindows(windows)):null;
  for(const w of windows){const d=days[dayOf(w.at)];d.scored=(d.scored||0)+1;d.expected=(d.expected||0)+w.p;d.hits=(d.hits||0)+w.y}
  for(const d of days)if(d.scored)d.expected=r2(d.expected);
@@ -178,7 +181,7 @@ export function buildHistory({now,offers,events,pings,shifts,logs,merchants,vehi
  const density=new Map();for(const m of merchants||[]){const c=cellOf(m);if(c)density.set(c,(density.get(c)||0)+1)}
  const located=o=>!!point(o);
  return {
-  asOf:new Date(now).toISOString(),windowDays:30,vehicle,timings:marks,failures,truncated:Object.keys(limits).filter(k=>limits[k]),
+  asOf:new Date(now).toISOString(),windowDays:90,vehicle,timings:marks,failures,truncated:Object.keys(limits).filter(k=>limits[k]),
   blocks:BLOCKS,cells,days,
   cube:[...cube.values()].map(c=>[...c.k,r2(c.minutes),c.arrivals,r2(c.pay),r2(c.eta),c.captures,c.completed,r2(c.paid),c.dropoffs,r2(c.dropPaid)]),
   transitions:[...transitions].map(([k,v])=>[...k.split(',').map(Number),v]),
@@ -192,7 +195,7 @@ export function buildHistory({now,offers,events,pings,shifts,logs,merchants,vehi
   track:logs?thin(logs.filter(l=>workday(Date.parse(l.created_at))===today&&l.median!=null),200).map(l=>[Date.parse(l.created_at),l.p10,l.median,l.p90,l.earned]):null,
   forecasts,actions:Object.values(actions).sort((a,b)=>b.runs-a.runs),
   quality:{captures:offers.length,
-   // periods() treats an accepted order with no finish as busy until now, so one forgotten order hides all later verified time.
+   // idleTime() cuts a forgotten order off after three hours. The time after it stays unknown until the next evidence.
    unclosed:offers.filter(o=>{const w=busy.get(o.id);return w&&now-w.a>12*3600000&&w.b===now}).map(o=>({at:o.captured_at,merchant:o.merchant})),
    offersLocated:offers.filter(located).length,offersTimed:offers.filter(o=>num(o.eta_minutes)>0).length,
    completed:offers.filter(finished).length,dropoffsLocated:[...cube.values()].reduce((s,c)=>s+c.dropoffs,0),pings:pings.length,
@@ -201,24 +204,28 @@ export function buildHistory({now,offers,events,pings,shifts,logs,merchants,vehi
  };
 }
 
-// Where every GPS reading went. Screen captures and order taps carry a fix too, but exposureData() reads only the
-// presence table, so this also measures what verified time would be if those fixes counted.
+// Where every GPS reading went, and how much idle time it placed.
 export function gpsAudit({now,offers,events,pings,shifts,scans,rawPings}){
- const place=(rows,time)=>rows.filter(x=>point(x)&&Number.isFinite(Date.parse(x[time]))).map(x=>({captured_at:x[time],...point(x)}));
- const captures=place(offers,'captured_at'),taps=place(events.filter(e=>e.event!=='observed'),'captured_at'),maps=scans&&place(scans.map(s=>({created_at:s.created_at,lat:s.origin_lat,lng:s.origin_lng})),'created_at');
- const background=place(pings,'captured_at'),minutes=x=>x.spans.reduce((s,p)=>s+(p.r-p.l)/M,0);
- const seen=new Set(),merged=[...background,...captures,...taps,...maps||[]].sort((a,b)=>at(a)-at(b)).filter(p=>!seen.has(at(p))&&seen.add(at(p)));
- const base={offers,events,shifts,now},now_=exposureData({...base,pings:background}),all=exposureData({...base,pings:merged});
- const hits=d=>d.arrivals.filter(o=>d.spans.some(s=>at(o)>=s.l&&at(o)<=s.r)).length;
- const open=shifts.map(s=>({a:Date.parse(s.started_at),b:s.ended_at?Date.parse(s.ended_at):now})).filter(w=>w.b>w.a);
- const busy=offers.flatMap(o=>periods(events.filter(e=>e.offer_id===o.id),now)),online=unionMinutes(open);
- // Time both online and delivering, by inclusion-exclusion on interval unions.
- const delivering=online+unionMinutes(busy)-unionMinutes([...open,...busy]);
- const gaps=background.slice(1).map((p,i)=>(at(p)-at(background[i]))/1000).filter(g=>g>0&&g<6*3600).sort((a,b)=>a-b);
- return {background:background.length,captures:captures.length,taps:taps.length,scans:maps?maps.length:null,distinct:merged.length,
-  otherVehicle:Math.max(0,rawPings-pings.length),offShift:background.filter(p=>!open.some(w=>at(p)>=w.a&&at(p)<=w.b)).length,
-  medianGap:gaps.length?r2(gaps[Math.floor(gaps.length/2)]):null,longGaps:gaps.filter(g=>g>150).length,gaps:gaps.length,
-  online:r2(online),delivering:r2(delivering),waiting:r2(online-delivering),verified:r2(minutes(now_)),verifiedOffers:hits(now_),withCaptures:r2(minutes(all)),withCapturesOffers:hits(all)};
+ const {fixes,minutes,forgotten,windows,open}=idleTime({offers,events,pings,shifts,scans:scans||[],now}),by=k=>fixes.filter(f=>f.source===k).length;
+ const gaps=fixes.slice(1).map((p,i)=>(at(p)-at(fixes[i]))/1000).filter(g=>g>0&&g<6*3600).sort((a,b)=>a-b),online=unionMinutes(open);
+ return {background:by('background'),captures:by('capture'),taps:by('tap'),scans:scans?by('scan'):null,total:fixes.length,
+  otherVehicle:Math.max(0,rawPings-pings.length),offShift:fixes.filter(p=>!open.some(w=>at(p)>=w.a&&at(p)<=w.b)).length,
+  medianGap:gaps.length?r2(gaps[Math.floor(gaps.length/2)]):null,forgotten,online:r2(online),delivering:r2(online+unionMinutes(windows)-unionMinutes([...open,...windows])),
+  idle:r2(minutes.idle),placed:r2(minutes.located),exact:r2(minutes.gps),unknown:r2(minutes.unknown)};
+}
+
+// The learning system: every record for data quality, and the stored model run at each cell next to the live estimator.
+export async function neural(driver,now=Date.now()){
+ const failures=[],input=await loadHistory(driver,now,1000),models=await activeModels(driver,now).catch(()=>{failures.push('model store');return {champion:null,challenger:null}});
+ const data={...input,scans:input.scans||[]},h=historyOf(data),report=quality(data,h),row=models.champion||models.challenger;
+ let model=null,cells=[],error=null;
+ if(row)try{
+  model=prepare(row.artifact);const ids=new Set(h.spans.filter(s=>s.located).map(s=>marketCellFor(s.a.lat,s.a.lng,input.vehicle)));
+  for(const id of ids){const c=cellFeature(id).properties,x=featuresAt('arrival',{t:now,pos:{lat:c.centerLat,lng:c.centerLng},runStart:now},h),p=predict(model,'arrival',x);
+   cells.push({id,neural:r4(p.neural),statistical:r4(p.base),spread:r4(p.spread),outside:p.outside,x,z:scale(model,'arrival',x).map(r4)})}
+ }catch(e){error=e.message;model=null}
+ return {asOf:new Date(now).toISOString(),quality:report,failures:[...input.failures,...failures],error,champion:models.champion&&{version:models.champion.version,promotedAt:models.champion.promoted_at},challenger:models.challenger&&{version:models.challenger.version,createdAt:models.challenger.created_at,passed:models.challenger.passed},
+  features:INPUTS,sinceTraining:row&&!error?{offers:report.distinct-row.artifact.shortfall.offers.have,arrivals:report.arrivals-row.artifact.shortfall.arrival_events.have}:null,role:models.champion?'champion':models.challenger?'challenger':null,artifact:row&&!error?row.artifact:null,cells,shadow:shadowScore(input.logs||[])};
 }
 
 const store=new Map();
@@ -226,7 +233,8 @@ export async function terminal(driver,resource,fresh=false){
  if(resource==='pulse')return pulse(driver);
  const start=performance.now();
  if(resource==='live'){const input=await loadInputs(driver),loadMs=r2(performance.now()-start);return {loadMs,...buildLive(input)}}
- // 30 days of GPS is the expensive read. Warm instances reuse it for four minutes; asOf always shows its true age.
+ if(resource==='neural')return neural(driver);
+ // 90 days of GPS is the expensive read. Warm instances reuse it for four minutes; asOf always shows its true age.
  const hit=store.get(driver);
  if(!fresh&&hit&&Date.now()-Date.parse(hit.asOf)<4*M)return {...hit,cached:true};
  const input=await loadHistory(driver),loadMs=r2(performance.now()-start),result={loadMs,...buildHistory(input),gps:gpsAudit(input)};

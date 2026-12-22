@@ -13,6 +13,8 @@ if(scenario==='full'){db=existsSync(cache)?JSON.parse(readFileSync(cache)):synth
 else if(scenario==='nogps'){db=synthesize({now,days:2,every:20});db.presence=db.presence.filter((_,i)=>i%40<3)}
 else if(scenario==='sparse')db=synthesize({now,days:0,every:3});
 else db={};
+// Optional: draw a locally trained model over the synthetic rows. FIXTURE_MODEL=path/to/compact.json
+if(process.env.FIXTURE_MODEL){const a=JSON.parse(readFileSync(process.env.FIXTURE_MODEL));db.ml_models=[{driver_id:'*',version:a.version,status:'challenger',passed:false,created_at:a.created,artifact:a}]}
 const api=postgrest(db);globalThis.fetch=scenario==='down'?async()=>{throw Error('down')}:api.fetcher;
 const types={js:'text/javascript',mjs:'text/javascript',css:'text/css',html:'text/html',svg:'image/svg+xml'};
 http.createServer(async(req,res)=>{

@@ -7,7 +7,7 @@
 | Part | File | Job |
 |---|---|---|
 | Acquisition | `nexus/data.js` | One request per source at a time, own cadence, back-off, age. Stops when the tab is hidden. |
-| Server read | `lib-terminal.js`, through `api/network.js?resource=` | `pulse` (five one-row reads, 15 s), `live` (decision model, 60 s on shift, 5 min off), `history` (30-day aggregates, 5 min). |
+| Server read | `lib-terminal.js`, through `api/network.js?resource=` | `pulse` (five one-row reads, 15 s), `live` (decision model, 60 s on shift, 5 min off), `history` (90-day aggregates, 5 min), `neural` (dataset quality, the stored network and its cell forecasts, 30 min). |
 | Mathematics | `lib-matrix.js`, `lib-forecast.js`, `lib-posterior.js`, `nexus/model.js` | Pure functions, covered by `tests/terminal.test.js`. |
 | Rendering | `nexus/map.js`, `matrix-view.js`, `charts.js`, `panels.js` | MapLibre and canvas. A metric change updates feature-state; geometry is rebuilt only when the set of cells changes. |
 | Interaction | `nexus/main.js` | Selection, filters, layout. |
@@ -17,11 +17,12 @@ The terminal uses `api/network.js` because the Vercel Hobby plan allows 12 funct
 ## Rules
 
 - Blue is observed, orange is inferred, teal is external. Red/blue around grey is signed error.
-- A cell with no GPS time has no value. It is unknown, not zero. A cell with 10 or more verified minutes and no offers is a real zero.
-- A white outline means the cell passes the decision model's own gate: 30 verified minutes and 3 offers.
+- Idle time is shift time minus accepted-to-finished time (`lib-exposure.js`). GPS only says where. Over 90 minutes with nothing recorded is unknown.
+- A cell with no idle time has no value. It is unknown, not zero. A cell with 10 or more idle minutes and no offers is a real zero.
+- A white outline means the cell passes the decision model's own gate: 30 idle minutes and 3 offers.
 - The map evaluates `estimator()` from `lib-matrix.js`, the same function the decision uses. Do not add a second formula.
 - A cell pulses only when the database returns a new row.
-- "Training" is not used: no model here is trained. Ensemble weights follow a closed formula.
+- Only the neural network is trained, offline (`ml/README.md`). It runs in shadow: logged after the decision and never read by it. The loss curves shown are records of a finished run.
 
 ## Geography
 
@@ -30,7 +31,7 @@ The cells are hexagons on Web Mercator (`lib-network.js`), not H3. "360 m" is a 
 ## What the audit found
 
 - `radar_order` does not store `market_cell`, `zone` or `time_block` on offers. The terminal derives cells from GPS.
-- An accepted order that is never finished counts as busy until now, so it hides all later verified time. The terminal warns about these; the model is unchanged.
+- An accepted order that is never finished used to hide all later time. It now counts as busy for at most twice its quote (30 to 180 minutes). The terminal still warns about these.
 - Opportunity-score weights, the repositioning gain and dispatch model v4 have no prospective validation.
 - An add-on is judged on its own added payout and minutes. There is no joint stacked-route model.
 - Not recorded: GPS accuracy, compute time of scheduled model runs, pickup arrival, and any run of the iPhone planner.

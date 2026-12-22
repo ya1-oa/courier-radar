@@ -1,5 +1,5 @@
-// Posterior arithmetic for the Gamma-Poisson arrival model in lib-matrix.js. Pure; shared by server, browser and tests.
-// The prior is the production prior: Gamma(shape 1, rate 60 minutes).
+// Gamma-Poisson arithmetic for single cells and the pooled rate. Pure; shared by server, browser and tests.
+// Weak prior: Gamma(shape 1, rate 60 minutes). lib-matrix.js uses this for the overall rate and leans local estimates on it.
 export const PRIOR={shape:1,minutes:60};
 
 function logGamma(x){

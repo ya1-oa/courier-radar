@@ -1,6 +1,7 @@
 import {tick} from '../lib-tick.js';
-import {evaluate} from '../lib-intelligence.js';
-import { cors, requireToken, dbConfigured, select, upsert, insert, patch, bodyOf } from './_shared.js';
+import {evaluate,loadInputs} from '../lib-intelligence.js';
+import {waitSpot} from '../lib-matrix.js';
+import { cors, requireToken, dbConfigured, select, upsert, insert, patch, bodyOf, readGPS } from './_shared.js';
 
 const defaults={vehicle:'ebike',target_dph:35,speed_low_mph:12,speed_mid_mph:16,speed_high_mph:20,active_speed_level:'high',service_overhead_minutes:4.5,acceptance_rate_current:null,acceptance_rate_floor:30};
 
@@ -24,6 +25,13 @@ export default async function handler(req,res){
   if(!dbConfigured())return res.status(503).json({error:'Supabase is not configured'});
   try{
     if(req.method==='GET'&&req.query?.resource==='intelligence')return res.status(200).json(await evaluate(driverId));
+    if(req.query?.resource==='wait'){
+      if(req.method!=='POST')return res.status(405).json({error:'POST only'});
+      const gps=readGPS(await bodyOf(req)),now=Date.now(),answer=waitSpot(await loadInputs(driverId,now,gps.lat==null?undefined:gps));
+      // Kept so the answer can be checked against what happened next. A failed save must not hide the answer.
+      await insert('recommendation_logs',{driver_id:driverId,context:'wait_request',action:answer.action,reason:answer.reason,origin_lat:gps.lat??null,origin_lng:gps.lng??null,target_lat:answer.target?.lat??null,target_lng:answer.target?.lng??null,evidence:{target:answer.target}}).catch(()=>{});
+      return res.status(200).json(answer);
+    }
     if(String(req.query?.resource||'')==='dispatch'){
       if(req.method==='GET'){const rows=await select('driver_settings?driver_id=eq.'+driverId+'&limit=1&select=dispatch_policy');return res.status(200).json({policy:rows?.[0]?.dispatch_policy||{}})}
       if(req.method==='POST'){

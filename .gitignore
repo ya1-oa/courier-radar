@@ -4,3 +4,9 @@
 node_modules
 .DS_Store
 *.log
+
+ml/data/
+ml/artifacts/
+__pycache__/
+.pytest_cache/
+*.pyc

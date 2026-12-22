@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readdirSync,readFileSync,existsSync} from 'node:fs';
 import {synthesize,postgrest} from './support/synthetic.js';
 import {gammaCdf,gammaQuantile,arrivalPosterior,countForPrecision,evidenceRequired,correlation,scoreWindows,wilson} from '../lib-posterior.js';
-import {matrix,exposureData,estimator,calibration} from '../lib-matrix.js';
+import {matrix,exposureData,estimator,calibration,waitSpot} from '../lib-matrix.js';
 import {forecastEarnings} from '../lib-forecast.js';
 import {marketCellFor,cellFeature} from '../lib-network.js';
 import {buildLive,buildHistory,independentWindows,terminal,gpsAudit,BLOCKS} from '../lib-terminal.js';
@@ -21,7 +21,7 @@ const input=()=>({now,offers:[...db.offers].sort(byTime),events:[...db.offer_eve
  merchants:db.restaurant_merchants,heatmaps:[],decisions:db.recommendation_logs.filter(l=>l.context==='offer_evaluation')});
 const modelLogs=db.recommendation_logs.filter(l=>l.context==='minute_model');
 const flat=modelLogs.map(l=>{const e=l.evidence,f=e.forecast;return {created_at:l.created_at,action:l.action,y:l.outcome_qualified_offer,scored:l.outcome_evaluated_at,origin_lat:l.origin_lat,origin_lng:l.origin_lng,v:e.version,p:e.next5Probability,m0:e.models[0]?.p5,m1:e.models[1]?.p5,m2:e.models[2]?.p5,w0:e.models[0]?.weight,w1:e.models[1]?.weight,w2:e.models[2]?.weight,earned:e.todayEarned,minutes:f.minutes,p10:f.p10,median:f.median,p90:f.p90}});
-const history=buildHistory({...input(),logs:flat}),live=buildLive({...input(),logs:modelLogs});
+const history={...buildHistory({...input(),logs:flat}),gps:gpsAudit({...input(),scans:[],rawPings:0})},live=buildLive({...input(),logs:modelLogs});
 
 test('gamma arithmetic matches closed forms and tables',()=>{
  near(gammaCdf(1,2),1-Math.exp(-2),1e-9);near(gammaQuantile(.95,1),-Math.log(.05),1e-8);
@@ -47,16 +47,16 @@ test('simulation histogram holds every run and stays out of logged evidence',()=
  assert.equal(matrix({...input(),logs:[]}).evidence.forecast.histogram,undefined);
 });
 test('the cell tensor conserves verified minutes and places offers in their own cell',()=>{
- const i=input(),spans=exposureData(i).spans.reduce((s,x)=>s+(x.r-x.l)/M,0),sum=history.cube.reduce((s,r)=>s+r[3],0);
- near(sum,spans,history.cube.length*.01);near(history.days.reduce((s,d)=>s+d.minutes,0),spans,.1);
+ const i=input(),{idle}=exposureData(i),spans=idle.minutes.located,sum=history.cube.reduce((s,r)=>s+r[3],0);
+ near(sum,spans,history.cube.length*.01);near(history.days.reduce((s,d)=>s+d.minutes,0),idle.minutes.idle,.1);
  const counts=new Map();for(const o of i.offers)if(o.lat!=null){const c=marketCellFor(o.lat,o.lng,'ebike');counts.set(c,(counts.get(c)||0)+1)}
  const all=aggregate(history);for(const [id,n] of counts)assert.equal(all.get(id).captures,n);
  const split=BLOCKS.map(block=>[...aggregate(history,{block}).values()].reduce((s,c)=>s+c.minutes,0)).reduce((a,b)=>a+b);near(split,sum,1e-6);
  const days=history.days.map(d=>d.day);assert.deepEqual(days,[...days].sort());
 });
-test('an interval that crosses a boundary is shared by both cells',()=>{
+test('a wait that crosses a boundary is shared by both cells',()=>{
  const a={lat:34.02,lng:-118.4},id=marketCellFor(a.lat,a.lng);let lng=a.lng;while(marketCellFor(a.lat,lng)===id)lng+=.0002;
- const h=buildHistory({now,vehicle:'ebike',offers:[],events:[],shifts:[{started_at:iso(now-9*M)}],logs:[],merchants:[],pings:[{...a,captured_at:iso(now-3*M)},{lat:a.lat,lng,captured_at:iso(now-M)}]});
+ const h=buildHistory({now,vehicle:'ebike',offers:[],events:[],shifts:[{started_at:iso(now-3*M),ended_at:iso(now-M)}],logs:[],merchants:[],pings:[{...a,captured_at:iso(now-3*M)},{lat:a.lat,lng,captured_at:iso(now-M)}]});
  assert.deepEqual(h.cube.map(r=>r[3]),[1,1]);assert.deepEqual(h.transitions,[[0,1,1]]);
 });
 test('unobserved, observed-without-offers and too-brief cells stay distinct',()=>{
@@ -87,20 +87,43 @@ test('correlation refuses constant or thin features',()=>{
  const c=correlation([[1,2,5],[2,4,5],[3,6,5],[4,null,5]]);near(c.r[0][1],1);assert.equal(c.n[0][1],3);assert.equal(c.r[0][2],null);assert.equal(wilson(0,0),null);
  assert.equal(stability([{arrivals:0,minutes:50},{arrivals:2,minutes:50}]),null);
 });
-test('a forgotten order is reported because it hides later exposure',()=>{
+test('a forgotten order is reported because it hides later idle time',()=>{
  const i=input(),o=i.offers.find(x=>x.state==='delivered'),events=i.events.filter(e=>e.offer_id!==o.id||e.event!=='delivered');
  const h=buildHistory({...i,events,offers:i.offers.map(x=>x===o?{...x,state:'accepted'}:x),logs:flat});
  assert.equal(h.quality.unclosed.length,1);assert.ok(coverage(h).minutes<coverage(history).minutes);assert.equal(history.quality.unclosed.length,0);
 });
-test('the GPS audit counts capture fixes and measures what they would add',()=>{
- const p={lat:34.02,lng:-118.4},t=m=>iso(now-60*M+m*M),o={id:'a',state:'observed',payout:9,eta_minutes:15,captured_at:t(12),...p};
- const g=gpsAudit({now,offers:[o],events:[{offer_id:'a',event:'observed',captured_at:t(12),...p}],shifts:[{started_at:t(0),ended_at:t(30)}],scans:[{created_at:t(16),origin_lat:p.lat,origin_lng:p.lng}],
-  pings:[{captured_at:t(10),...p},{captured_at:t(14),...p},{captured_at:t(40),...p}],rawPings:4});
- // The 4-minute hole between background fixes fails alone; the capture in the middle closes it.
- assert.equal(g.verified,0);assert.equal(g.verifiedOffers,0);assert.equal(g.withCaptures,6);assert.equal(g.withCapturesOffers,1);
- assert.deepEqual([g.background,g.captures,g.taps,g.scans,g.distinct,g.offShift,g.otherVehicle,g.longGaps,g.online,g.waiting],[3,1,0,1,5,1,1,2,30,30]);
- const i=input(),full=gpsAudit({...i,scans:null,rawPings:i.pings.length});
- near(full.verified,exposureData(i).spans.reduce((s,x)=>s+(x.r-x.l)/M,0),.01);assert.ok(full.verified<=full.waiting+.01);assert.ok(full.withCaptures>=full.verified-.01);assert.equal(full.scans,null);
+const spotA={lat:34.0236,lng:-118.3945},spotB={lat:34.0554,lng:-118.4174},mark=m=>iso(now-300*M+m*M);
+const waitCase=x=>({now,settings:{dispatch_policy:{stopTime:'01:00'}},logs:[],heatmaps:[],pings:[],events:[],offers:[],shifts:[{started_at:mark(0)}],...x});
+test('idle time comes from the shift clock, and capture GPS says where',()=>{
+ const o={id:'a',state:'delivered',payout:9,eta_minutes:15,captured_at:mark(40),...spotA},events=[{offer_id:'a',event:'accepted',captured_at:mark(41),...spotA},{offer_id:'a',event:'delivered',captured_at:mark(60),...spotB}];
+ const d=exposureData(waitCase({offers:[o],events,scans:[{created_at:mark(10),origin_lat:spotA.lat,origin_lng:spotA.lng}],shifts:[{started_at:mark(0),ended_at:mark(100)}]}));
+ near(d.idle.minutes.idle,81);assert.equal(d.idle.minutes.unknown,0); // 41 before the accept, 40 after the finish, with no background GPS
+ near(d.idle.minutes.located,31); // scan at 10 to accept at 41; the first ten minutes and the wait after the drop-off have one side only
+ const s=d.sample(spotA);assert.deepEqual([Math.round(s.minutes),s.count],[31,1]);assert.equal(d.sample(spotB).minutes,0);assert.equal(d.sample(null).count,1);
+});
+test('silence, far-apart fixes and forgotten orders stay unknown',()=>{
+ const quiet=exposureData(waitCase({shifts:[{started_at:mark(0),ended_at:mark(200)}]}));near(quiet.idle.minutes.idle,0);near(quiet.idle.minutes.unknown,200);
+ const moved=exposureData(waitCase({shifts:[{started_at:mark(0),ended_at:mark(30)}],pings:[{captured_at:mark(0),...spotA},{captured_at:mark(30),...spotB}]}));near(moved.idle.minutes.idle,30);near(moved.idle.minutes.located,0);
+ const o={id:'a',state:'accepted',payout:9,eta_minutes:15,captured_at:mark(5),...spotA},later=m=>({id:'b'+m,state:'observed',payout:9,eta_minutes:15,captured_at:mark(m),...spotA});
+ const lost=exposureData(waitCase({offers:[o,later(230),later(250)],events:[{offer_id:'a',event:'accepted',captured_at:mark(6),...spotA}],shifts:[{started_at:mark(0),ended_at:mark(260)}]}));
+ assert.equal(lost.idle.forgotten,1);near(lost.idle.minutes.unknown,230-36);near(lost.idle.minutes.idle,6+30); // a 15-minute quote is given at most 30 minutes
+ assert.deepEqual(lost.arrivals.map(x=>x.id),['a','b250']); // the offer that ended an unknown stretch is dropped with it
+});
+test('where to wait: answers from idle time, admits thin evidence, and holds without a gain',()=>{
+ const offers=[],events=[],near07={lat:spotA.lat+.0076,lng:spotA.lng};
+ // Forty offers at A after two-minute waits, then over three hours at a spot half a mile away with nothing.
+ for(let i=0;i<40;i++){const t=-480+i*12;offers.push({id:'a'+i,state:'delivered',payout:10,eta_minutes:10,captured_at:mark(t),...spotA});events.push({offer_id:'a'+i,event:'accepted',captured_at:mark(t),...spotA},{offer_id:'a'+i,event:'delivered',captured_at:mark(t+10),...spotA})}
+ const quiet=[0,60,120,180,199].map(m=>({captured_at:mark(m),...near07}));
+ const base=waitCase({now:Date.parse(mark(200)),shifts:[{started_at:mark(-490)}],settings:{dispatch_policy:{stopTime:'03:59'},active_speed_level:'high',speed_high_mph:20},offers,events,pings:quiet}),fix={...near07};
+ const go=waitSpot({...base,fix});assert.equal(go.action,'GO',go.reason);near(go.target.lat,spotA.lat,1e-9);assert.ok(go.target.gain>=.5);assert.match(go.reason,/idle min there/);
+ assert.equal(waitSpot({...base,fix:{...spotA}}).action,'STAY');
+ assert.match(waitSpot({...base,offers:offers.slice(-2),events:events.slice(-4),fix:{...spotA}}).reason,/Thin evidence/);
+ assert.equal(waitSpot({...base,offers:[],events:[],fix}).action,'NO_DATA');assert.equal(waitSpot({...base,shifts:[]}).action,'OFFLINE');assert.equal(waitSpot({...base,pings:[]}).action,'GPS_STALE');
+});
+test('the GPS audit counts every source once',()=>{
+ const i=input(),g=gpsAudit({...i,scans:[{created_at:iso(now-M*7+1),origin_lat:34,origin_lng:-118}],rawPings:i.pings.length+2}),d=exposureData(i);
+ assert.equal(g.background+g.captures+g.taps+g.scans,g.total);assert.equal(g.scans,1);assert.equal(g.otherVehicle,2);assert.ok(g.captures>0&&g.taps>0);
+ assert.ok(g.exact<=g.placed&&g.placed<=g.idle);near(g.idle+g.unknown+g.delivering,g.online,.1);near(gpsAudit({...i,scans:null,rawPings:0}).idle,d.idle.minutes.idle,.01);
 });
 test('the registry is a closed graph over real layers, matrices and files',()=>{
  const ids=new Set([...ALGORITHMS,...SOURCES].map(x=>x.id));

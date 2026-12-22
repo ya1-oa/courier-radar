@@ -1,0 +1,17 @@
+{
+ "seeds": [11, 23, 37],
+ "encoder": [12, 8],
+ "head": 8,
+ "shared": true,
+ "learning_rate": 0.01,
+ "min_learning_rate": 0.0005,
+ "weight_decay": 0.03,
+ "max_epochs": 400,
+ "patience": 40,
+ "validation_share": 0.25,
+ "min_train_days": 5,
+ "bootstrap": 2000,
+ "interval": 0.9,
+ "gate": {"arrival_events": 200, "offers": 300, "deliveries": 200, "workdays": 30, "coverage_tolerance": 0.1},
+ "retrain": {"new_events": 50, "growth": 0.25, "psi": 0.25, "new_cells": 10, "nll_degradation": 0.1}
+}

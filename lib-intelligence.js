@@ -1,23 +1,24 @@
 import {select,insert,patch,newest} from './api/_shared.js';
 import {exposureData,matrix,evaluateWindow} from './lib-matrix.js';
+import {activeModels,prepare,shadow} from './lib-neural.js';
 import {finished,periods} from './lib-shift.js';
 import {milesBetween} from './lib-dispatch.js';
 
 export async function loadInputs(driver,now=Date.now(),fix){
- const filter='driver_id=eq.'+driver, since=new Date(now-7*86400000).toISOString();
+ const filter='driver_id=eq.'+driver, since=new Date(now-90*86400000).toISOString();
  const read=(table,fields,limit)=>newest(table+'?'+filter+'&captured_at=gte.'+since+'&order=captured_at.desc,id.desc&select='+fields,limit);
  const history=(context,n,extra='')=>select('recommendation_logs?'+filter+'&context=eq.'+context+extra+'&order=created_at.desc&limit='+n);
  const [shifts,offers,events,pings,settings,latest,trained,heatmaps,decisions]=await Promise.all([
   select('shifts?'+filter+'&started_at=gte.'+since+'&order=started_at.desc&limit=100'),
   read('offers','id,state,merchant,payout,miles,eta_minutes,final_payout,captured_at,lat,lng,offer_kind,dropoff_text,dropoff_lat,dropoff_lng',1000),
-  read('offer_events','offer_id,event,captured_at',3000),
-  read('presence','captured_at,lat,lng,event,vehicle',10000),
+  read('offer_events','offer_id,event,captured_at,lat,lng',3000),
+  read('presence','captured_at,lat,lng,event,vehicle',5000),
   select('driver_settings?'+filter+'&limit=1'),
   history('minute_model',90),history('minute_model',250,'&outcome_evaluated_at=not.is.null'),
-  history('heatmap_observation',3),history('offer_evaluation',40)]);
+  history('heatmap_observation',100,'&created_at=gte.'+since),history('offer_evaluation',40)]);
  const logs=[...new Map([...latest,...trained].map(l=>[l.id,l])).values()];
  const vehicle=shifts[0]?.vehicle||settings[0]?.vehicle;
- return {driver,now,fix,shifts,offers,events,pings:pings.filter(p=>!['offline','shift_end'].includes(p.event)&&(!vehicle||!p.vehicle||p.vehicle===vehicle)),settings:settings[0],logs,heatmaps,decisions};
+ return {driver,now,fix,shifts,offers,events,pings:pings.filter(p=>!['offline','shift_end'].includes(p.event)&&(!vehicle||!p.vehicle||p.vehicle===vehicle)),settings:settings[0],logs,heatmaps:heatmaps.slice(0,3),scans:heatmaps,decisions};
 }
 
 export function outcomeHistory(input){
@@ -42,6 +43,11 @@ export async function evaluate(driver,now=Date.now(),source='foreground'){
  }));
  const {action,reason,evidence,pos}=matrix(input,data);
  const {target}=evidence;
+ // Shadow only: recorded after the decision is made, so it cannot change it. Any failure is dropped here.
+ if(evidence.next5Probability!=null)try{
+  const {champion,challenger}=await activeModels(driver,now),row=champion||challenger,run=data.spans.at(-1)?.run;
+  if(row&&run)evidence.neural=shadow(prepare(row.artifact),input,{pos,runStart:run});
+ }catch(err){console.error('Shadow model',err.message)}
  let logged=logs.some(l=>l.evidence?.minuteKey===evidence.minuteKey);
  if(action!=='OFFLINE'&&!logged){
   try{

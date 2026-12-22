@@ -51,12 +51,27 @@ function renderOrderMirrors(last){if(!last)return;if($('offerPerMile'))$('offerP
 function idleState(){return idleClock(shift()?.startedAt,signalOffers(),statsData?.recentEvents||[],Date.now())}
 function utilizationModel(){const target=Number(startPlan?.targetUtilization||.80),active=Number(startPlan?.referenceActiveMinutes||17.5),budget=Number(startPlan?.idleBudgetMinutes||active*(1-target)/target),idle=Number(idleState().minutes||0),remaining=Math.max(0,budget-idle),pressure=budget>0?idle/budget:0;return{target,active,budget,idle,remaining,pressure}}
 
+// The last answer to "where should I wait?". It lapses after 15 minutes, on arrival, or when an order starts.
+let spot=null,spotBusy=false;
+const spotFresh=()=>!!spot&&Date.now()-Date.parse(spot.asOf)<900000&&!(spot.target&&position&&geoMiles(position.lat,position.lng,spot.target.lat,spot.target.lng)<.12);
+async function requestSpot(){
+ if(spotBusy||!shift())return;
+ spotBusy=true;const b=$('waitSpot');if(b){b.disabled=true;b.textContent='Checking…'}
+ try{
+  const fix=await getLocation(true);
+  pingPresence('wait_request');
+  spot=await api('/api/settings?resource=wait',{method:'POST',body:JSON.stringify(fix)});
+  notice(spot.target?'Go to '+spot.target.zone+'. '+spot.reason:spot.reason);
+ }catch(e){notice(e.code===1?'Allow location access so Radar can answer.':'Could not check spots. Try again.')}
+ finally{spotBusy=false;if(b){b.disabled=false;b.textContent='Where should I wait?'}renderIdleCommand();renderMap()}
+}
 function recommendation(){
  const s=shift(),work=idleState(),hold={advice:'WAIT',reason:'No verified relocation advantage · '+recent(30).length+' captured offers in the last 30 min',radius:'HOLD POSITION',confidence:'LEARNING'};
  if(!s)return {...hold,advice:'START SHIFT',reason:'Start a shift to enable guidance.'};
  if(work.busy)return {...hold,advice:'ON DELIVERY'};
  if(!liveMatrix||Date.now()-matrixAt>90000||liveMatrix.action==='OFFLINE')
   return {...hold,advice:matrixError?'MODEL OFFLINE':'UPDATING',reason:matrixError||'Checking your current shift.'};
+ if(spotFresh()){const t=spot.target;return {...hold,advice:t?'GO':spot.action==='STAY'?'STAY HERE':'WAIT',reason:spot.reason,target:t?{...t,miles:t.distance.toFixed(1)}:null}}
  const {action,reason,evidence}=liveMatrix;
  const t=evidence?.target;
  if(t&&(!position||Date.now()-position.capturedAt>150000||geoMiles(position.lat,position.lng,t.lat,t.lng)<.12))
@@ -66,7 +81,7 @@ function recommendation(){
 function renderIdleCommand(){
  const box=$('idleCommand'),timer=$('idleTimer'),action=$('moveAction'),why=$('moveReason'),since=$('idleSince');
  if(!box||!timer)return;
- const state=idleState(),rec=recommendation();$('idleCTA').hidden=true;
+ const state=idleState();if(state.busy)spot=null;const rec=recommendation();$('idleCTA').hidden=true;$('waitSpot').hidden=state.seconds==null||state.busy;
  if(state.seconds==null){timer.textContent='00:00';action.textContent='START SHIFT';why.textContent=rec.reason;since.textContent='OFFLINE';box.dataset.level='offline';return}
  if(state.busy){timer.textContent='ACTIVE';action.textContent='ON DELIVERY';why.textContent=rec.reason;since.textContent='WORKING';box.dataset.level='stay';return}
  const m=Math.floor(state.seconds/60),sec=state.seconds%60;
@@ -302,11 +317,11 @@ async function finishSelected(order){
  const fix=await actionFix();
  const r=await api('/api/action',{method:'POST',body:JSON.stringify({state:'delivered',offerId:order.id,...fix})});
  if(!r.persisted)throw Error('Finish not confirmed');
- notice(r.label);await refreshData(true);
+ notice(r.label);await refreshData(true);if(!activeRows().length)await requestSpot();
 }
 async function mark(state){if(orderActionBusy)return;orderActionBusy=true;try{const last=state==='rejected'?freshOffer():state==='accepted'?freshOffer():state==='next'?(freshOffer()||activeRows().at(-1)):activeRows().at(-1);if(!last)return;if(state==='next'&&!freshOffer()&&activeRows().length>1){
  const selected=await chooseDelivery(activeRows());if(!selected)return;return await finishSelected(selected);
-}const chosen=state==='next'?(last.state==='observed'?'accepted':'delivered'):state;const fix=await actionFix();const result=await api('/api/action',{method:'POST',body:JSON.stringify({state:chosen,offerId:last.id,...(fix||{})})});if(result.error||!result.persisted)throw Error(result.error||'Order not confirmed');offers=offers.map(o=>o.id===last.id?{...o,state:result.state}:o);notice(result.label||result.state);render();await refreshData(true);}catch(e){alert(e.message)}finally{orderActionBusy=false;}}
+}const chosen=state==='next'?(last.state==='observed'?'accepted':'delivered'):state;const fix=await actionFix();const result=await api('/api/action',{method:'POST',body:JSON.stringify({state:chosen,offerId:last.id,...(fix||{})})});if(result.error||!result.persisted)throw Error(result.error||'Order not confirmed');offers=offers.map(o=>o.id===last.id?{...o,state:result.state}:o);notice(result.label||result.state);render();await refreshData(true);if(result.state==='delivered'&&!activeRows().length)await requestSpot();}catch(e){alert(e.message)}finally{orderActionBusy=false;}}
 async function cancelActiveOrder(){const rows=activeRows();let last=rows[0];if(rows.length>1){const n=prompt('Select the order you cancelled in Uber\\n'+rows.map((x,i)=>(i+1)+' · '+(x.merchant||'Order')).join('\\n'));last=rows[Number(n)-1]}const state=String(last?.state||'').toLowerCase();if(!last||!['accepted','arrived','picked_up'].includes(state))return alert('There is no active Radar order to cancel.');if(!confirm(`Cancel ${last.merchant||'this order'} in Radar?\n\nThis only updates Radar. You still need to cancel/unassign it in Uber.`))return;try{await api('/api/action',{method:'POST',body:JSON.stringify({state:'cancelled',offerId:last.id})});await refreshData()}catch(e){alert(e.message)}}
 function buildShiftRecap(endedShift){const started=new Date(endedShift?.started_at||endedShift?.startedAt||Date.now()),ended=new Date(endedShift?.ended_at||Date.now()),duration=Math.max(0,(ended-started)/60000),orders=(statsData?.todayCompleted||[]).filter(o=>{const t=new Date(o.delivered_at||o.captured_at);return t>=started&&t<=ended}),earned=orders.reduce((a,o)=>a+Number(o.payout||0),0),rate=duration?earned/(duration/60):0,goal=Number(goals().daily||175),idle=Math.max(0,Number(statsData?.idleMinutes||0)),adv=statsData?.radarAdvantage||{},blocks=[['BREAKFAST',6,10.5],['LUNCH',10.5,14.5],['DINNER',16.5,21],['LATE',21,24]],worked=new Set(orders.map(o=>blockFor(new Date(o.accepted_at||o.captured_at)))),missed=blocks.filter(([b])=>Number(goals().blocks?.[b]||0)>0&&!worked.has(b)).map(([b])=>b),longest=orders.length?orders.reduce((best,o)=>{const mins=(new Date(o.delivered_at)-new Date(o.accepted_at||o.captured_at))/60000;return mins>(best.mins||0)?{merchant:o.merchant,mins}:best},{}):null,leaks=[];if(missed.length)leaks.push(`No completed orders in ${missed.join(' / ')}. Those goal blocks were missed or produced no completions.`);if(idle>=15)leaks.push(`Shift ended with ${Math.round(idle)} minutes idle; review the last waiting pocket and reposition timing.`);if(rate<Number(riderSettings.target_dph||35))leaks.push(`Actual shift pace was ${money(rate)}/online hr versus your ${money(riderSettings.target_dph||35)} target.`);if(longest?.mins>40)leaks.push(`${longest.merchant||'One delivery'} occupied about ${Math.round(longest.mins)} minutes — check whether merchant wait or distance caused it.`);if(!leaks.length)leaks.push('No major execution leak is obvious from the tracked data. Keep collecting location and lifecycle data.');return{earned,duration,orders:orders.length,rate,goal,missed,leaks,adv};}
 function showShiftRecap(endedShift){const r=buildShiftRecap(endedShift);$('recapTitle').textContent='Session complete';$('recapHero').innerHTML='<div style="display:grid;gap:12px"><strong style="font-size:2rem">'+money(r.earned)+'</strong><span>'+Math.round(r.duration)+' min online · '+r.orders+' deliveries</span><span>'+money(r.rate)+'/hr</span></div>';$('recapLeaks').textContent='';$('recapDecisions').textContent='';$('recapNext').textContent='';$('shiftRecap').classList.remove('hidden');}
@@ -377,6 +392,7 @@ for(const button of [$('copyToken'),$('copyAccess')])if(button)button.onclick=as
  setTimeout(()=>{button.textContent='Copy token';},2200);
 };
 installScanner({api,getLocation,refresh:()=>refreshData(true),notice});
+$('waitSpot').onclick=requestSpot;
 $('idleCTA').onclick=async()=>{
  if(mapsTarget()){recordAdvice('route_opened');openRoute('apple');return}
  if(recommendation().advice==='GPS STALE'){await pingPresence('manual_sync');await refreshMatrix(true);return}

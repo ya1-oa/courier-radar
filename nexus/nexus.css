@@ -86,3 +86,8 @@ body.nodock #gripD,body.noleft #gripL,body.noright #gripR{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .alert{border-left:3px solid var(--warn)}.alert h2{color:var(--warn)}
+.lead2{max-width:75ch;margin-bottom:6px;font-size:13px}.net{min-width:560px}.net line{pointer-events:none}.netbox{overflow-x:auto}
+.charts.two{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+.barrow{display:grid;grid-template-columns:130px 1fr 46px;gap:8px;align-items:center;padding:1.5px 0}.barrow span{color:var(--dim)}.barrow i{height:8px;display:block}.barrow i b{display:block;height:100%;background:var(--inf);border-radius:0 3px 3px 0}.barrow em{font:11px var(--mono);text-align:right}
+@media(max-width:900px){.charts.two{grid-template-columns:minmax(0,1fr)}.lead2{font-size:15px}}
+.charts.big{grid-template-columns:repeat(auto-fill,minmax(500px,1fr))}@media(max-width:900px){.charts.big{grid-template-columns:minmax(0,1fr)}}

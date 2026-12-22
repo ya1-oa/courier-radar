@@ -1,3 +1,4 @@
+import {idleTime} from './lib-exposure.js';
 import {milesBetween,dispatchZone,remainingBatteryMiles,dispatchBlock} from './lib-dispatch.js';
 import {finished,working,periods,idleClock,finalTime,workday,shiftClock} from './lib-shift.js';
 import {forecastEarnings} from './lib-forecast.js';
@@ -11,7 +12,7 @@ export function calibration(logs){
  const scores=[0,0,0];let n=0,loss=0,until=0;
  for(const l of [...logs].sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at))){
   const t=Date.parse(l.created_at),e=l.evidence;
-  if(!l.outcome_evaluated_at||t<until||e?.version!=='matrix-3'||e.models?.length!==3||e.next5Probability==null||l.outcome_qualified_offer==null)continue;
+  if(!l.outcome_evaluated_at||t<until||e?.version!=='matrix-4'||e.models?.length!==3||e.next5Probability==null||l.outcome_qualified_offer==null)continue;
   const y=Number(l.outcome_qualified_offer);
   e.models.forEach((m,i)=>scores[i]+=(m.p5-y)**2);
   loss+=(e.next5Probability-y)**2;n++;until=t+5*M;
@@ -19,32 +20,27 @@ export function calibration(logs){
  const raw=scores.map(x=>Math.exp(-2*x/Math.sqrt(n+1)));
  return {n,brier:n?loss/n:null,weights:raw.map(x=>x/sum(raw,v=>v)),scores:scores.map(x=>n?x/n:null)};
 }
-export function exposureData({offers,events,pings,shifts,now}){
- const windows=offers.flatMap(o=>periods(events.filter(e=>e.offer_id===o.id),now));
- const spans=[];
- for(let i=1;i<pings.length;i++){
-  const a=pings[i-1],b=pings[i],x=at(a),y=at(b);
-  if(y<=x||y-x>150000||dist(a,b)>.5||!shifts.some(s=>Date.parse(s.started_at)<=x&&(!s.ended_at||Date.parse(s.ended_at)>=y)))continue;
-  let parts=[[x,y]];
-  for(const w of windows)parts=parts.flatMap(([l,r])=>w.a>=r||w.b<=l?[[l,r]]:[[l,w.a],[w.b,r]].filter(([u,v])=>u<v));
-  for(const [l,r] of parts)spans.push({l,r,a,b,block:dispatchBlock(l)});
- }
- const arrivals=offers.filter(o=>valid(o)&&o.offer_kind!=='addon'&&!windows.some(w=>at(o)>=w.a&&at(o)<w.b));
+// Offers that arrived while idle, over all idle time. An offer counts in the wait it ended, so a long quiet wait and the
+// offer that broke it are always counted together.
+export function exposureData(input){
+ const idle=idleTime(input),{spans}=idle;
+ const inside=(o,list)=>list.some(s=>at(o)>s.l&&at(o)<=s.r);
+ const arrivals=input.offers.filter(o=>valid(o)&&o.offer_kind!=='addon'&&inside(o,spans));
  const sample=(point,after=0,block=null)=>{
-  const segments=spans.filter(s=>s.r>after&&(!block||block===s.block)&&(!point||dist(s.a,point)<.5&&dist(s.b,point)<.5));
+  const segments=spans.filter(s=>s.r>after&&(!block||block===s.block)&&(!point||s.located&&dist(s.a,point)<.5&&dist(s.b,point)<.5));
   const minutes=sum(segments,s=>s.r-Math.max(s.l,after))/M;
-  const rows=arrivals.filter(o=>at(o)>=after&&(!point||dist(o,point)<.5)&&segments.some(s=>at(o)>=s.l&&at(o)<=s.r));
+  const rows=arrivals.filter(o=>at(o)>after&&(!point||dist(o,point)<.5)&&inside(o,segments));
   return {minutes,count:rows.length,rows};
  };
- return {sample,spans,arrivals};
+ return {sample,spans,arrivals,idle};
 }
 export function evaluateWindow(log,data,now){
  const a=Date.parse(log.created_at),b=a+5*M,origin={lat:log.origin_lat,lng:log.origin_lng};
- if(now<b||log.outcome_evaluated_at||log.evidence?.version!=='matrix-3'||log.evidence?.next5Probability==null)return;
+ if(now<b||log.outcome_evaluated_at||log.evidence?.version!=='matrix-4'||log.evidence?.next5Probability==null)return;
  const hit=data.arrivals.find(o=>at(o)>a&&at(o)<=b&&dist(o,origin)<.5);
  let covered=a;
  for(const s of data.spans){
-  if(s.l<=covered&&s.r>covered&&dist(s.a,origin)<.5&&dist(s.b,origin)<.5)covered=s.r;
+  if(s.located&&s.l<=covered&&s.r>covered&&dist(s.a,origin)<.5&&dist(s.b,origin)<.5)covered=s.r;
  }
  if(covered<(hit?at(hit):b))return;
  return {outcome_evaluated_at:new Date(now).toISOString(),outcome_offer_id:hit?.id??null,
@@ -53,17 +49,22 @@ export function evaluateWindow(log,data,now){
 }
 // The decision model's own estimator. matrix() calls it at the rider's position; the operations
 // terminal calls the same function at each cell centre, so the map never shows a second formula.
+// Hours of overall experience each member starts from. Chosen by prospective error on the recorded history: with the
+// old prior of one offer in one hour, thin local counts predicted worse than the overall rate did.
+export const PRIOR_HOURS=[16,8,8],PRIOR_OFFERS=10;
 export function estimator({data,learning,now,block}){
+ const all=data.sample(null),overall=(all.count+1)/(all.minutes+60),same=data.sample(null,0,block);
  return point=>{
-  const local=data.sample(point),recent=data.sample(point,now-45*M),same=data.sample(point,0,block);
+  const local=data.sample(point),recent=data.sample(point,now-45*M);
   const models=[local,recent,same].map(({minutes,count},i)=>{
-   // Gamma(1,60 minutes) prior, Gamma-Poisson posterior predictive survival.
-   const shape=count+1,beta=minutes+60;
+   // Gamma prior centred on the overall rate, Gamma-Poisson posterior predictive survival.
+   const shape=count+PRIOR_HOURS[i]*60*overall,beta=minutes+PRIOR_HOURS[i]*60;
    return {name:names[i],minutes,count,perHour:60*shape/beta,p5:1-(beta/(beta+5))**shape,weight:learning.weights[i],brier:learning.scores[i]};
   });
   const lambda=models.reduce((v,m)=>v+m.weight*m.perHour,0);
-  const avg=local.count?sum(local.rows,o=>+o.payout)/local.count:null;
-  const eta=local.count?sum(local.rows,o=>+o.eta_minutes)/local.count:null;
+  // A few local offers say little about pay or trip length, so they lean on all offers with the weight of ten.
+  const lean=f=>local.count?(sum(local.rows,f)+PRIOR_OFFERS*sum(all.rows,f)/all.count)/(local.count+PRIOR_OFFERS):null;
+  const avg=lean(o=>+o.payout),eta=lean(o=>+o.eta_minutes);
   return {minutes:local.minutes,count:local.count,lambda,wait:60/lambda,avg,eta,
    p5:sum(models,m=>m.weight*m.p5),rate:avg?60*avg/(60/lambda+eta):null,models};
  };
@@ -120,10 +121,42 @@ export function matrix(input,data=exposureData(input)){
  const forecastInput={orders:sample,earned:todayEarned,target:goal,minutes:h,
   model:{verifiedAvailableMinutes:pooled.minutes,pooled:{rate:(pooled.count+1)/(pooled.minutes+60)*completion}}};
  const forecast=forecastEarnings(forecastInput);
- const evidence={version:'matrix-3',minuteKey:Math.floor(now/M),...clock,goal,todayEarned,remaining,requiredRate:h?remaining*60/h:null,
+ const evidence={version:'matrix-4',minuteKey:Math.floor(now/M),...clock,goal,todayEarned,remaining,requiredRate:h?remaining*60/h:null,
   forecast,learning,current,models:current?.models||[],candidates,target,idleMinutes:idle.minutes,gpsFresh:fresh,
   next5Probability:!idle.busy&&reliable(current)&&h>=5?current.p5:null,block,blockSamples:baseline.count,range,
   heatmap:heat?{capturedAt:heat.created_at,matches:heat.evidence.matches||[]}:null,exposureMinutes:pooled.minutes,
-  coverage:'Captured offers in verified available intervals. No Uber queue access.'};
+  idle:data.idle.minutes,coverage:'Captured offers over idle time on shift. No Uber queue access.'};
  return {action,reason,evidence,pos:fresh?pos:null,travel,forecastInput};
+}
+
+// Answers "where should I wait?" on request. Unlike the automatic advice it always answers, so it says how strong the
+// evidence is. The overall-rate prior keeps one lucky offer from looking like a proven spot.
+export function waitSpot(input,data=exposureData(input)){
+ const {evidence:e,pos,travel}=matrix(input,data),shift=input.shifts.find(s=>!s.ended_at);
+ const answer=(action,reason,target=null)=>({action,reason,target,asOf:new Date(input.now).toISOString()});
+ if(!shift)return answer('OFFLINE','Start a shift first.');
+ if(!pos)return answer('GPS_STALE','Radar needs a fresh location. Allow location access and try again.');
+ if(e.idleMinutes===0&&input.offers.some(o=>['accepted','arrived','picked_up'].includes(o.state)))return answer('ON_DELIVERY','Finish your current order first.');
+ if(e.remainingMinutes<=0)return answer('STOP_TIME','Your planned stop time has passed.');
+ const pooled=data.sample(null);
+ if(!pooled.count)return answer('NO_DATA','No offers recorded on shift in the last 90 days, so no spot is better than another yet.');
+ const pay=sum(pooled.rows,o=>+o.payout)/pooled.count,eta=sum(pooled.rows,o=>+o.eta_minutes)/pooled.count,H=Math.min(60,e.remainingMinutes);
+ const estimate=estimator({data,learning:e.learning,now:input.now,block:e.block});
+ const value=(p,d)=>{const m=estimate(p),trip=d?travel(d):0;return {...m,trip,distance:d,worth:60*(m.avg??pay)/(m.wait+(m.eta??eta))*Math.max(0,H-trip)/60}};
+ const here=value(pos,0),spots=[];
+ for(const o of [...data.arrivals].reverse()){
+  const d=dist(pos,o);
+  if(!(d<=3)||d<.25||spots.some(s=>dist(s,o)<.35)||(e.range!=null&&e.range<d*1.25+1))continue;
+  spots.push({lat:+o.lat,lng:+o.lng,zone:dispatchZone(o.lat,o.lng),...value(o,d)});
+  if(spots.length===20)break;
+ }
+ spots.sort((a,b)=>b.worth-a.worth);
+ const best=spots[0],strong=m=>m.minutes>=30&&m.count>=3;
+ const facts=m=>m.count+(m.count===1?' offer':' offers')+' in '+Math.round(m.minutes)+' idle min there';
+ if(!best||best.worth<here.worth+.5){
+  const known=spots.filter(s=>s.count).sort((a,b)=>b.lambda-a.lambda)[0];
+  return answer('STAY','Stay here. No recorded spot is worth the ride.'+(here.count?' '+here.count+(here.count===1?' offer':' offers')+' in '+Math.round(here.minutes)+' idle min at this spot.':'')+(known?' Best record nearby: '+known.zone+', '+facts(known)+'.':'')+(strong(here)?'':' Thin evidence.'));
+ }
+ return answer('GO','About '+best.trip+' min away. '+facts(best)+'.'+(strong(best)?'':' Thin evidence, so treat it as a hunch.'),
+  {lat:best.lat,lng:best.lng,zone:best.zone,distance:best.distance,travel:best.trip,count:best.count,minutes:best.minutes,gain:money(best.worth-here.worth),strong:strong(best)});
 }

@@ -4,7 +4,8 @@ export const token={get:()=>localStorage.getItem(TOKEN),set:v=>localStorage.setI
 export const RESOURCES={
  pulse:{path:'network?resource=pulse',timeout:8000,every:()=>15000,stale:60000,label:'Pulse'},
  live:{path:'network?resource=live',timeout:20000,every:s=>s.shift?60000:300000,stale:180000,label:'Decision model'},
- history:{path:'network?resource=history',timeout:45000,every:()=>300000,stale:900000,label:'30-day history'},
+ history:{path:'network?resource=history',timeout:45000,every:()=>300000,stale:900000,label:'90-day history'},
+ neural:{path:'network?resource=neural',timeout:45000,every:()=>1800000,stale:5400000,label:'Neural network'},
  stats:{path:'stats',timeout:30000,every:()=>600000,stale:1800000,label:'Statistics'}
 };
 export function createClient({onData,onStatus,onUnauthorised,fetcher=(...a)=>fetch(...a)}){

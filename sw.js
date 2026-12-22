@@ -1,4 +1,4 @@
-const CACHE='courier-radar-v58-night';
+const CACHE='courier-radar-v59-stack-picker';
 const STATIC=['/','/styles.css','/app.js','/scanner.js','/lib-shift.js','/lib-parser.js','/map.js','/dark-map.js','/operations.js','/operations.css','/terminal.html','/lib-network.js','/lib-dispatch.js','/lib-screen.js','/ui.css','/manifest.webmanifest','/icon.svg'];
 
 self.addEventListener('install',event=>{

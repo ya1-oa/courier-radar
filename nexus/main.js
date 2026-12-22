@@ -190,4 +190,4 @@ createMap({container:$('map'),overlay:$('overlay'),vehicle,onSelect:select,onHov
  if(!id||document.body.classList.contains('locked'))return hideTip();const c=cells.get(id),l=layer(ui.layer),v=c&&l.value(c),r=$('map').getBoundingClientRect();
  showTip(r.left+p.x,r.top+p.y,h('b',v!=null?l.format(v)+' '+l.unit:c?.observed?'Seen, no value for this layer':'Never observed'),h('div',cellName(id)),c?.observed&&l.kind!=='external'?h('div',fix(c.minutes,0)+' min, '+c.arrivals+' offers'):null)}})
  .then(m=>{map=m;map.setCells(cells);if(data.history||data.live)rebuild();paint();scene()})
- .catch(error=>{console.warn('Map unavailable',error);$('mapmsg').hidden=false;$('mapmsg').textContent='The map library did not load. Every other panel still works. Reload to retry.'});
+ .catch(error=>{console.warn('Map unavailable',error);$('mapmsg').hidden=false;$('mapmsg').textContent=/webgl/i.test(error.name+error.message)?'This browser has WebGL2 turned off, so the map cannot draw. Every other panel still works.':'The map library did not load. Every other panel still works. Reload to retry.'});

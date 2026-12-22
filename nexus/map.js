@@ -9,11 +9,11 @@ async function library(){
 }
 // The rider basemap, pulled back to graphite so that colour belongs to the data.
 function graphite(style){
- const layers=style.layers.filter(l=>!(l.type==='symbol'&&/poi|housenumber|transit|airport/.test(l.id+(l['source-layer']||'')))).map(l=>{
+ const layers=style.layers.filter(l=>!(l.type==='symbol'&&/poi|housenumber|transit|airport|shield/.test(l.id+(l['source-layer']||'')))).map(l=>{
   const p={...l.paint},src=l['source-layer']||'';
   if(l.type==='background')p['background-color']='#0c0f11';
   if(l.type==='fill')p['fill-color']=src==='water'?'#050709':src==='building'?'#14181b':'#0e1214',delete p['fill-outline-color'];
-  if(l.type==='line')p['line-color']=src==='waterway'?'#0a0d0f':/motorway|trunk|primary/.test(l.id)?'#343c42':'#22282d';
+  if(l.type==='line')p['line-color']=src==='waterway'?'#0a0d0f':/motorway|trunk|primary|major/.test(l.id)?'#343c42':'#22282d';
   if(l.type==='symbol'){p['text-color']=src==='place'?'#9aa4ab':'#69737a';p['text-halo-color']='#0c0f11';p['text-halo-width']=1.2}
   return {...l,paint:p};
  });

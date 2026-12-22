@@ -80,6 +80,7 @@ body.nodock #gripD,body.noleft #gripL,body.noright #gripR{display:none}
 @media(max-width:1500px){:root{--left:192px;--right:256px}.charts{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}#strip>*{padding:0 7px}#strip .lambda{display:none}}
 @media(max-width:900px){
  html,body{height:auto}body{overflow:auto;grid-template:"strip" 38px "stage" 62vh "time" 44px "right" auto "dock" auto "left" auto/minmax(0,1fr)}
+ body.locked{height:100dvh;overflow:hidden;grid-template:"strip" 38px "stage" minmax(0,1fr)/minmax(0,1fr)!important}
  #strip{position:sticky;top:0;z-index:9}body.nodock #pane{display:none}.grip{display:none}#left,#right{border:0;border-top:1px solid var(--line)}#dock{min-height:27px}#pane{height:70vh;flex:none}
  #legend{top:54px;width:210px}#foldL,#foldR{display:none}#time .blocks button{white-space:nowrap}#legend .keys,#days{display:none}#time{overflow-x:auto}#time .blocks button{padding:6px 9px}.split,.algo{grid-template-columns:1fr;height:auto}.split>.matrix{height:46vh}.charts{grid-template-columns:1fr}.pickrow{padding:8px 11px}#mapctl button{min-width:38px;min-height:36px}.cols{grid-template-columns:1fr}
 }

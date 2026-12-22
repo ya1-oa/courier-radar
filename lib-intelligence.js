@@ -1,28 +1,83 @@
-import {select,insert,patch} from './api/_shared.js';
-const minute=60000, active=o=>['accepted','arrived','picked_up'].includes(o.state), done=o=>['delivered','completed'].includes(o.state), time=x=>Date.parse(x), near=(a,b,r=.5)=>a?.lat!=null&&a?.lng!=null&&b?.lat!=null&&b?.lng!=null&&Math.hypot((a.lat-b.lat)*69,(a.lng-b.lng)*57)<=r;
-export async function evaluate(driver,now=Date.now()){
- const f='driver_id=eq.'+driver, since=new Date(now-86400000).toISOString();
- const [shifts,offers,events,pings,settings,logs,goals,heatmaps]=await Promise.all([
- select('shifts?'+f+'&ended_at=is.null&order=started_at.desc&limit=1'),
- select('offers?'+f+'&captured_at=gte.'+since+'&order=captured_at.asc&limit=1000'),
- select('offer_events?'+f+'&captured_at=gte.'+since+'&order=captured_at.asc&limit=3000'),
- select('presence?'+f+'&captured_at=gte.'+since+'&order=captured_at.asc&limit=5000'),
- select('driver_settings?'+f+'&limit=1'),
- select('recommendation_logs?'+f+'&context=eq.minute_model&order=created_at.desc&limit=180'),select('driver_goals?'+f+'&limit=1').catch(()=>[]),select('recommendation_logs?'+f+'&context=eq.heatmap_observation&order=created_at.desc&limit=10').catch(()=>[])]);
- if(!shifts.length)return {status:'OFFLINE'};
- const start=time(shifts[0].started_at), rows=offers.filter(o=>time(o.captured_at)>=start), busy=rows.some(active), pos=pings.at(-1), fresh=pos&&now-time(pos.captured_at)<5*minute;
- const windows=rows.flatMap(o=>{let a=null,w=[];for(const e of events.filter(e=>e.offer_id===o.id)){const t=time(e.captured_at);if(['accepted','undo_delivered'].includes(e.event)&&a===null)a=t;if(['delivered','cancelled','undo_accepted'].includes(e.event)&&a!==null){w.push([a,t]);a=null}}if(a!==null)w.push([a,now]);return w});
- const available=(a,b)=>!windows.some(([x,y])=>x<b&&y>a);
- const exposure=(point)=>{let mins=0,segments=[];for(let i=1;i<pings.length;i++){const a=pings[i-1],b=pings[i],x=time(a.captured_at),y=time(b.captured_at);if(x>=start&&y>x&&y-x<=5*minute&&near(a,point)&&near(b,point)&&available(x,y)){mins+=(y-x)/minute;segments.push([x,y])}}const samples=rows.filter(o=>near(o,point)&&segments.some(([x,y])=>time(o.captured_at)>=x&&time(o.captured_at)<=y)&&Number(o.payout)>0&&Number(o.eta_minutes)>0);const lambda=(samples.length+1)/(mins/60+1),avg=samples.length?samples.reduce((s,o)=>s+Number(o.payout),0)/samples.length:null,eta=samples.length?samples.reduce((s,o)=>s+Number(o.eta_minutes),0)/samples.length:null;return {minutes:mins,count:samples.length,lambda,wait:60/lambda,p5:1-Math.exp(-lambda/12),avg,eta,rate:avg===null?null:60*avg/(60/lambda+eta)}};
- const current=exposure(pos), earned=rows.filter(done).reduce((s,o)=>s+Number(o.final_payout??o.payout),0), last=Math.max(start,...events.filter(e=>['delivered','cancelled'].includes(e.event)&&rows.some(o=>o.id===e.offer_id&&done(o))).map(e=>time(e.captured_at))),idle=busy?0:(now-last)/minute;
- const candidates=[];if(fresh)for(const o of rows){if(!near(o,pos,1)||near(o,pos,.15)||candidates.some(c=>near(c,o,.15)))continue;const m=exposure(o);if(m.minutes>=15&&m.count>=2){const distance=Math.hypot((o.lat-pos.lat)*69,(o.lng-pos.lng)*57),travel=distance*6+1;candidates.push({...m,lat:o.lat,lng:o.lng,distance,travel,value:m.rate*(60-travel)/60})}}
- candidates.sort((a,b)=>b.value-a.value);const best=candidates[0],move=!busy&&fresh&&idle>=10&&best&&current.rate!=null&&best.value>current.rate;
- const action=busy?'ON_DELIVERY':!fresh?'GPS_STALE':move?'REPOSITION':current.minutes<30||current.count<3?'SCAN_HEATMAP':idle>=10?'REVIEW_POSITION':'WAIT';
- const day=d=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date(d));const todayEarned=offers.filter(o=>done(o)&&day(o.captured_at)===day(now)).reduce((n,o)=>n+Number(o.final_payout??o.payout),0);const goal=Number(goals[0]?.daily_goal||200);const stop=settings[0]?.dispatch_policy?.stopTime||'21:00';const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Los_Angeles',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(now)).split(':').map(Number);const end=stop.split(':').map(Number);const remainingMinutes=Math.max(0,end[0]*60+end[1]-parts[0]*60-parts[1]);const remaining=Math.max(0,goal-todayEarned);
- const evidence={version:'matrix-2',goal,todayEarned,remaining,remainingMinutes,requiredRate:remainingMinutes?remaining*60/remainingMinutes:null,heatmap:heatmaps[0]?{capturedAt:heatmaps[0].created_at,visualVerified:false}:null,current,candidates:candidates.slice(0,8),earned,elapsedMinutes:(now-start)/minute,idleMinutes:idle,next5Probability:current.p5,gpsFresh:!!fresh,stopTime:settings[0]?.dispatch_policy?.stopTime??null,coverage:'captured offers only; no Uber queue access'};
- // Evaluate only observed, available five-minute windows at the forecast origin.
- for(const l of logs.filter(l=>!l.outcome_evaluated_at&&now-time(l.created_at)>=5*minute)){const a=time(l.created_at),b=a+5*minute;if(!available(a,b)||l.action!=='WAIT'&&l.action!=='REVIEW_POSITION')continue;const pp=pings.filter(p=>time(p.captured_at)>=a&&time(p.captured_at)<=b&&near(p,{lat:l.origin_lat,lng:l.origin_lng}));if(pp.length<2||time(pp.at(-1).captured_at)-time(pp[0].captured_at)<3*minute)continue;const o=rows.find(o=>time(o.captured_at)>=a&&time(o.captured_at)<=b&&near(o,{lat:l.origin_lat,lng:l.origin_lng}));await patch('recommendation_logs?id=eq.'+l.id,{outcome_evaluated_at:new Date(now).toISOString(),outcome_offer_id:o?.id??null,outcome_offer_minutes:o?(time(o.captured_at)-a)/minute:null,outcome_offer_payout:o?Number(o.payout):null,calibration_error:(o?1:0)-Number(l.evidence.next5Probability)});}
- const reason=busy?'Delivery in progress':!fresh?'Location evidence stale':move?'Measured alternative exceeds current expected cycle earnings':action==='SCAN_HEATMAP'?'Insufficient local observations: capture Uber heatmap':idle>=10?'Idle: no measured superior position; review local evidence':'Remain available';
- if(!logs[0]||Math.floor(time(logs[0].created_at)/minute)!==Math.floor(now/minute))await insert('recommendation_logs',{driver_id:driver,context:'minute_model',action,reason,origin_lat:pos?.lat??null,origin_lng:pos?.lng??null,target_lat:move?best.lat:null,target_lng:move?best.lng:null,idle_minutes:idle,evidence}).catch(e=>console.error('Minute ledger write failed',e.message));
- return {action,reason,evidence,history:logs.slice(0,60)};
+import {select,insert,patch,newest} from './api/_shared.js';
+import {exposureData,matrix,evaluateWindow} from './lib-matrix.js';
+import {finished,periods} from './lib-shift.js';
+import {milesBetween} from './lib-dispatch.js';
+
+export async function loadInputs(driver,now=Date.now(),fix){
+ const filter='driver_id=eq.'+driver, since=new Date(now-7*86400000).toISOString();
+ const read=(table,fields,limit)=>newest(table+'?'+filter+'&captured_at=gte.'+since+'&order=captured_at.desc,id.desc&select='+fields,limit);
+ const history=(context,n,extra='')=>select('recommendation_logs?'+filter+'&context=eq.'+context+extra+'&order=created_at.desc&limit='+n);
+ const [shifts,offers,events,pings,settings,latest,trained,heatmaps,decisions]=await Promise.all([
+  select('shifts?'+filter+'&started_at=gte.'+since+'&order=started_at.desc&limit=100'),
+  read('offers','id,state,merchant,payout,miles,eta_minutes,final_payout,captured_at,lat,lng,offer_kind,dropoff_text,dropoff_lat,dropoff_lng',1000),
+  read('offer_events','offer_id,event,captured_at',3000),
+  read('presence','captured_at,lat,lng,event,vehicle',10000),
+  select('driver_settings?'+filter+'&limit=1'),
+  history('minute_model',90),history('minute_model',250,'&outcome_evaluated_at=not.is.null'),
+  history('heatmap_observation',3),history('offer_evaluation',40)]);
+ const logs=[...new Map([...latest,...trained].map(l=>[l.id,l])).values()];
+ const vehicle=shifts[0]?.vehicle||settings[0]?.vehicle;
+ return {driver,now,fix,shifts,offers,events,pings:pings.filter(p=>!['offline','shift_end'].includes(p.event)&&(!vehicle||!p.vehicle||p.vehicle===vehicle)),settings:settings[0],logs,heatmaps,decisions};
+}
+
+export function outcomeHistory(input){
+ return input.decisions.map(l=>{
+  const o=input.offers.find(o=>o.id===l.evidence?.offerId);
+  const actual=o&&finished(o)?periods(input.events.filter(e=>e.offer_id===o.id),input.now)[0]:null;
+  const next=o?.state==='rejected'?input.offers.find(x=>Date.parse(x.captured_at)>Date.parse(o.captured_at)&&Date.parse(x.captured_at)<=Date.parse(o.captured_at)+o.eta_minutes*60000):null;
+  return {at:l.created_at,action:l.action,reason:l.reason,payout:l.evidence?.payout,eta:l.evidence?.etaMinutes,
+   state:o?.state||'unknown',actual:actual?(actual.b-actual.a)/60000:null,paid:o&&finished(o)?Number(o.final_payout??o.payout):null,
+   nextOffer:next?.payout??null,logged:!!l.id,returnMinutes:l.evidence?.context?.returnMinutes??null};
+ });
+}
+
+export async function evaluate(driver,now=Date.now(),source='foreground'){
+ const input=await loadInputs(driver,now),data=exposureData(input);
+ const {logs}=input;
+ const pending=logs.map(l=>[l,evaluateWindow(l,data,now)]).filter(([,out])=>out).slice(0,12);
+ await Promise.all(pending.map(async ([l,out])=>{
+  await patch('recommendation_logs?id=eq.'+l.id+'&driver_id=eq.'+driver+'&outcome_evaluated_at=is.null',out);
+  Object.assign(l,out);
+ }));
+ const {action,reason,evidence,pos}=matrix(input,data);
+ const {target}=evidence;
+ let logged=logs.some(l=>l.evidence?.minuteKey===evidence.minuteKey);
+ if(action!=='OFFLINE'&&!logged){
+  try{
+   const [saved]=await insert('recommendation_logs',{driver_id:driver,context:'minute_model',source,action,reason,
+    origin_lat:pos?.lat??null,origin_lng:pos?.lng??null,target_lat:target?.lat??null,target_lng:target?.lng??null,
+    idle_minutes:Math.floor(evidence.idleMinutes),evidence});
+   logged=!!saved; if(saved)logs.unshift(saved);
+  }catch(err){if(/23505|minute_model_once/.test(err.message))logged=true;else throw err}
+ }
+ return {action,reason,evidence,logged,asOf:new Date(now).toISOString(),decisions:outcomeHistory(input),history:logs.slice(0,90).map(l=>({
+  at:l.created_at,action:l.action,reason:l.reason,p5:l.evidence?.next5Probability,models:l.evidence?.models?.map(x=>x.p5),
+  outcome:l.outcome_evaluated_at?l.outcome_qualified_offer:null,source:l.source}))};
+}
+
+export function opportunity(input,offer,drop){
+ const data=exposureData(input),{pos,evidence:e,travel}=matrix(input,data);
+ const context={goal:e.goal,earned:e.todayEarned,remainingMinutes:e.remainingMinutes,idleMinutes:e.idleMinutes,
+  range:e.range,destinationKnown:!!drop,returnMinutes:null,expectedWaitMinutes:null,alternatives:[],localSamples:0};
+ if(!pos)return context;
+ const local=data.sample(pos);
+ let back=0;
+ if(drop){
+  const there=data.sample(drop);
+  const d=milesBetween(pos.lat,pos.lng,drop.lat,drop.lng);
+  context.backToOriginMinutes=travel(d);
+  if(there.minutes>=30&&there.count>=3)context.returnMinutes=0;
+  else if(there.minutes>=30&&there.count===0&&local.count>=3&&local.minutes>=30)context.returnMinutes=travel(d);
+  back=context.returnMinutes??0;
+  context.destinationSamples=there.count;
+ }
+ const rate=offer.payout/(offer.etaMinutes+back);
+ const better=local.rows.filter(o=>o.payout/o.eta_minutes>rate);
+ context.localSamples=local.count;context.availableMinutes=local.minutes;
+ if(local.minutes>=30&&better.length>=3&&e.current?.lambda>0){
+  // Thin the measured arrival process by the fraction that actually improves this offer.
+  context.expectedWaitMinutes=Math.max(local.minutes/better.length,60*local.count/(e.current.lambda*better.length));
+  context.alternatives=better.map(o=>({payout:o.payout,eta_minutes:o.eta_minutes}));
+ }
+ return context;
 }

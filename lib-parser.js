@@ -12,17 +12,25 @@ const NOISE = [
 
 export function parseOfferText(rawText = '') {
   const text = String(rawText || '').replace(/\r/g, '');
-  const lines = text.split('\n').map(s => s.trim()).filter(Boolean);
-  const payouts = [...text.matchAll(MONEY)].map(m => Number(m[1])).filter(n => Number.isFinite(n) && n > 0 && n < 500);
-  const payout = payouts.length ? Math.max(...payouts) : null;
-  const milesMatch = text.match(MILES);
+  const lines = text.replace(/([^\n]+&[^\n]*)\n(?=(?!Accept\b|Decline\b|Match\b)[A-Za-z0-9.' -]+(?:,|$))/gm,'$1 ').split('\n').map(s => s.trim()).filter(Boolean);
+  const metric=/\b\d+\s*(?:min|mins|minutes?)\b.*\b\d+(?:\.\d+)?\s*(?:mi|miles?)\b/i;
+  const summary=lines.find(line=>metric.test(line)&&/\btotal\b/i.test(line))||lines.find(line=>metric.test(line));
+  const card=lines.slice(0,summary?lines.indexOf(summary)+1:lines.length).join('\n').split(/(?:^|\n)[^\n]{0,5}(?:exclusive|delivery(?:\s*\(\d+\))?|add a delivery)\b/i).at(-1);
+  const priceText=card.includes('$')?card:text;
+  const payouts = [...priceText.matchAll(MONEY)].map(m => Number(m[1])).filter(n => Number.isFinite(n) && n > 0 && n < 500);
+  const incremental = text.match(/\+\s*\$\s*(\d+(?:\.\d{1,2})?)/i);
+  const uniquePayouts = [...new Set(payouts)];
+  const payout = /\$\s*[0-9.]+\$/.test(priceText)?null:incremental ? Number(incremental[1]) : uniquePayouts.length === 1 ? uniquePayouts[0] : null;
+  const milesMatch = (summary||text).match(MILES);
   const miles = milesMatch ? Number(milesMatch[1]) : null;
   const minuteMatches = [...text.matchAll(new RegExp(MINUTES.source, 'gi'))].map(m => Number(m[1])).filter(n => Number.isFinite(n) && n > 0 && n < 240);
-  const etaMinutes = minuteMatches.length ? Math.min(...minuteMatches) : null;
+  const totalDuration = (summary||text).match(/\b(\d+)\s*(?:min|mins|minutes?)\b[^\n]*\btotal\b/i);
+  const uniqueMinutes = [...new Set(minuteMatches)];
+  const etaMinutes = totalDuration ? Number(totalDuration[1]) : uniqueMinutes.length === 1 ? uniqueMinutes[0] : null;
   const isShop = /shop\s*&?\s*pay|shopping|\b\d+\s+items?\b/i.test(text);
   const itemMatch = text.match(/\b(\d+)\s+items?\b/i);
   const itemCount = itemMatch ? Number(itemMatch[1]) : null;
-  const isAddOn = /add a delivery|add-on|additional delivery|\+\s*\$[0-9]/i.test(text);
+  const isAddOn = !!incremental||/add a delivery|add-on|additional delivery/i.test(text);
   const stackMatch = text.match(/\b(\d+)\s+(?:deliveries|orders|stops)\b/i) || text.match(/\bdelivery\s*\(\s*(\d+)\s*\)/i);
   const stackCount = stackMatch ? Math.max(1, Number(stackMatch[1])) : 1;
   const offerKind = isAddOn ? 'addon' : stackCount > 1 ? 'stack' : 'single';
@@ -30,17 +38,24 @@ export function parseOfferText(rawText = '') {
     || /\b(?:st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|way|ln|lane|ct|court|pl|place|pkwy|parkway|hwy|highway)\b.*&|&.*\b(?:st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|way|ln|lane|ct|court|pl|place|pkwy|parkway|hwy|highway)\b/i.test(line)
     || /\b[A-Za-z .'-]+,\s*(?:Los Angeles|Culver City|Santa Monica|Beverly Hills|West Hollywood)\b/i.test(line);
   const plausibleMerchant = line => line.length >= 2 && line.length <= 64 && !NOISE.some(re => re.test(line)) && !isAddressLike(line) && !/^\W+$/.test(line) && /[A-Za-z]/.test(line) && !/\b5g\b|°|^\d+%?$|^[A-Z]{1,3}\d?$/.test(line);
-  const summaryIndex = lines.findIndex(line => /\b\d+\s*(?:min|mins|minutes?)\b.*\b\d+(?:\.\d+)?\s*(?:mi|miles?)\b.*\btotal\b/i.test(line));
+  const summaryIndex = lines.indexOf(summary);
   let merchantIndex = -1;
   if (summaryIndex >= 0) {
     for (let i = summaryIndex + 1; i < Math.min(lines.length, summaryIndex + 7); i++) {
-      if (plausibleMerchant(lines[i])) { merchantIndex = i; break; }
+      if (lines[i].length>=3&&/[a-z]{2}/i.test(lines[i])&&(!/^[a-z ]{1,4}$/.test(lines[i])||/^[A-Z]/.test(lines[i]))&&plausibleMerchant(lines[i])&&!/guaranteed|exclusi|incl\. tip|drop off|^\W+$|^[a-z]{1,2}$/i.test(lines[i])) { merchantIndex = i; break; }
     }
   }
   const candidateLines = lines.filter(plausibleMerchant);
-  const merchant = merchantIndex >= 0 ? lines[merchantIndex] : (candidateLines[0] || null);
+  let merchant = merchantIndex >= 0 ? lines[merchantIndex] : (summaryIndex<0?candidateLines[0]||null:null);
+  if(merchant?.includes('(')&&!merchant.includes(')')&&lines[merchantIndex+1]?.endsWith(')'))merchant+=' '+lines[merchantIndex+1];
+  if(merchantIndex>=0&&/street$/i.test(merchant)&&/pizzeria|restaurant|kitchen/i.test(lines[merchantIndex+1]))merchant+=' '+lines[merchantIndex+1];
   const addressLines = lines.map((line,index)=>({line,index})).filter(({line,index})=>isAddressLike(line) && (merchantIndex < 0 || index > merchantIndex));
-  const destinationText = addressLines.length ? addressLines[addressLines.length - 1].line : null;
+  const lastAddress=addressLines.at(-1);
+  let destinationText = lastAddress && (summaryIndex<0||lastAddress.index>summaryIndex) && !/^(?:Dr|Rd|St|Ave|Blvd),/i.test(lastAddress.line) ? lastAddress.line.replace(/\s+/g,' ').trim() : null;
+  if(destinationText){
+    destinationText=destinationText.replace(/& ([NSEW])(?=[A-Z][a-z])/,'& $1 ');
+    if(/,\s*(?:Culver|Los|Beverly|West|Santa)$/i.test(destinationText)&&/^(?:City|Angeles|Hills|Hollywood|Monica)$/i.test(lines[lastAddress.index+1]))destinationText+=' '+lines[lastAddress.index+1];
+  }
   let confidence = 0;
   if (payout != null) confidence += 0.38;
   if (miles != null) confidence += 0.28;

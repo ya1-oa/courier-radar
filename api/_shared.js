@@ -93,3 +93,19 @@ export function readGPS(body={},now=Date.now()){
  return {lat,lng};
 }
 export function acceptanceFloor(value){const n=value==null||value===''?30:Number(value);return Number.isFinite(n)&&n>=0&&n<=100?n:30;}
+
+export async function newest(path,limit=5000){
+ const rows=[];
+ for(let offset=0;offset<limit;offset+=500){
+  const n=Math.min(500,limit-offset);
+  const page=await select(path+'&limit='+n+'&offset='+offset);
+  rows.push(...page);
+  if(page.length<n)break;
+ }
+ return rows.reverse();
+}
+export const claimTick=ticket=>sbFetch('rpc/radar_claim_tick',{method:'POST',body:JSON.stringify({p_ticket:ticket})});
+export function receipt(result){
+ const label=({accepted:'ACCEPTED',delivered:'FINISHED',completed:'FINISHED',rejected:'SKIPPED',cancelled:'CANCELLED'})[result.state]||String(result.state).toUpperCase();
+ return {...result,label,verdict:label,message:label,notification:label};
+}

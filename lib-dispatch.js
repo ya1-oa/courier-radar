@@ -1,3 +1,4 @@
+import {periods} from './lib-shift.js';
 // Radar's dispatch model is a personal, observational approximation, NOT Uber's private algorithm.
 // No merchant-density, fabricated hotspot or anonymous rider-supply data enters this model.
 const DAY=86400000, MIN=60000;
@@ -52,9 +53,7 @@ export function buildDispatchModel({offers=[],events=[],presence=[],shifts=[],no
  for(const o of raw){const previous=unique.at(-1);if(previous&&fingerprint(previous)===fingerprint(o)&&ms(o.captured_at)-ms(previous.captured_at)<150000){duplicateIds.add(o.id);continue}unique.push(o)}
  const busy=[];
  for(const o of raw){
-  const e=eventMap.get(o.id)||[],accept=e.find(x=>x.event==='accepted'),end=e.find(x=>['delivered','completed','cancelled'].includes(x.event));
-  if(!accept)continue;const a=ms(accept.captured_at),b=end?ms(end.captured_at):Math.min(t,a+Math.max(20,val(o.eta_minutes,30))*MIN);
-  if(b>a&&b-a<=4*3600000)busy.push({a,b,id:o.id});
+  for(const w of periods(eventMap.get(o.id)||[],t))busy.push({...w,id:o.id});
  }
  busy.sort((a,b)=>a.a-b.a);
  const busyAt=t=>busy.some(w=>t>=w.a&&t<w.b);

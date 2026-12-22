@@ -11,7 +11,7 @@ export default async function handler(req,res){
  const hours=Math.max(1,Math.min(168,Number(req.query?.hours)||48));
  const since=new Date(Date.now()-hours*3600000).toISOString();
  const compact=req.query?.compact==='1';
- const fields=compact?'id,captured_at,payout,final_payout,merchant,lat,lng,state,miles,eta_minutes,dropoff_text,dropoff_lat,dropoff_lng,dropoff_zone,dropoff_market_cell,zone,market_cell,vehicle,stack_count,offer_kind,is_shop,item_count':'*';
+ const fields=compact?'id,captured_at,payout,final_payout,merchant,lat,lng,state,miles,eta_minutes,dropoff_text,dropoff_lat,dropoff_lng,dropoff_zone,dropoff_market_cell,zone,market_cell,vehicle,stack_count,offer_kind,is_shop,item_count,picked_stops,dropped_stops,merchants':'*';
  const f='driver_id=eq.'+driver;
  try{
   const [offers,events,shifts,decisions]=await Promise.all([

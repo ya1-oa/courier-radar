@@ -1,4 +1,4 @@
-import { cors, requireToken, dbConfigured, bodyOf, radarOrder, readGPS, receipt, select } from './_shared.js';
+import { cors, requireToken, dbConfigured, bodyOf, radarOrder, radarStop, readGPS, receipt, select } from './_shared.js';
 
 export default async function handler(req,res){
  cors(res);if(req.method==='OPTIONS')return res.status(204).end();if(req.method!=='POST')return res.status(405).json({error:'POST only'});
@@ -6,7 +6,9 @@ export default async function handler(req,res){
  if(!dbConfigured())return res.status(503).json({error:'Database unavailable',persisted:false});
  const body=await bodyOf(req);
  try{
-   const result=await radarOrder(driverId,String(body.state||body.event||body.action||'next').toLowerCase(),readGPS(body),body.offerId||body.id||null);
+   const action=String(body.state||body.event||body.action||'next').toLowerCase(),id=body.offerId||body.id||null,stop=Number(body.stop)||null;
+   const inStack=id&&(action==='undo'||((stop||body.all===true)&&['picked_up','dropoff','delivered'].includes(action)));
+   const result=inStack?await radarStop(driverId,id,action==='delivered'?'dropoff':action,stop,{...readGPS(body),...(body.all===true?{all:true}:{})}):await radarOrder(driverId,action,readGPS(body),id);
    if(result.label==='SELECT ORDER'){
      const choices=await select('offers?driver_id=eq.'+driverId+'&state=in.(accepted,arrived,picked_up)&captured_at=gte.'+encodeURIComponent(new Date(Date.now()-43200000).toISOString())+'&select=id,merchant,payout&order=captured_at.asc');
      return res.status(200).json({ok:true,persisted:false,requiresSelection:true,label:'SELECT ORDER IN RADAR',choices});

@@ -17,6 +17,6 @@ test('a missing, undone or bunched pickup gives no split, and the total time sti
 test('the step has a label, a fallback button, an undo and a database rule',()=>{
  assert.equal(receipt({state:'picked_up'}).label,'PICKED UP');
  const html=src('index.html'),app=src('app.js'),sql=src('supabase/migrations/20261222230000_picked_up_step.sql');
- assert.equal(html.split('id="finishOrder"').length,2);assert.match(app,/\$\('finishOrder'\)\.onclick=\(\)=>mark\('delivered'\)/);assert.match(app,/Undo pickup/);
+ assert.equal(html.split('id="finishOrder"').length,2);assert.match(app,/return mark\('delivered'\)/);assert.match(app,/Undo pickup/);
  assert.match(sql,/prev in \('accepted','arrived'\) and target='picked_up'/);assert.match(sql,/A double tap on Picked up must not also finish/);
 });

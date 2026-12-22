@@ -91,6 +91,9 @@ function haversine(lat1,lon1,lat2,lon2){const r=3958.8,p1=lat1*Math.PI/180,p2=la
 
 export async function radarOrder(driverId,action,offer={},id=null){return sbFetch('rpc/radar_order',{method:'POST',body:JSON.stringify({p_driver:driverId,p_action:action,p_offer:offer,p_id:id})});}
 
+// One order inside a stacked offer: action picked_up, dropoff or undo.
+export async function radarStop(driverId,id,action,stop=null,offer={}){return sbFetch('rpc/radar_stop',{method:'POST',body:JSON.stringify({p_driver:driverId,p_id:id,p_action:action,p_stop:stop,p_offer:offer})});}
+
 // iOS Shortcuts may serialise coordinate dictionary values as text. Never coerce null/blank to zero.
 export function readGPS(body={},now=Date.now()){
  const value=v=>typeof v==='number'?v:typeof v==='string'&&v.trim()!==''?Number(v):NaN;
@@ -114,6 +117,7 @@ export async function newest(path,limit=5000){
 }
 export const claimTick=ticket=>sbFetch('rpc/radar_claim_tick',{method:'POST',body:JSON.stringify({p_ticket:ticket})});
 export function receipt(result){
- const label=({accepted:'ACCEPTED',picked_up:'PICKED UP',delivered:'FINISHED',completed:'FINISHED',rejected:'SKIPPED',cancelled:'CANCELLED'})[result.state]||String(result.state).toUpperCase();
+ const label=({accepted:'ACCEPTED',picked_up:'PICKED UP',delivered:'FINISHED',completed:'FINISHED',rejected:'SKIPPED',cancelled:'CANCELLED'})[result.state]||String(result.state).toUpperCase(),part=result.stops>1&&(result.event==='dropoff'&&'DROPPED OFF '+result.dropped?.length||result.event==='picked_up'&&'PICKED UP '+result.picked?.length);
+ if(part){const text=part+' OF '+result.stops;return {...result,label:text,verdict:text,message:text,notification:text}}
  return {...result,label,verdict:label,message:label,notification:label};
 }

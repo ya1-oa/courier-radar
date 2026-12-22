@@ -69,3 +69,9 @@ html body :is(.history-main b,.capture-offer-main b,.merchant-row b,#orderSummar
 html body .badge{background:none!important;border:1px solid var(--hair-strong)!important;color:var(--text)!important;letter-spacing:0;font-size:12px}
 html body .stats span{font-weight:400!important}html body .advantage-main{display:flex;gap:10px;align-items:baseline}html body .history-hero h2{white-space:nowrap}
 html body .hint,html body .field small{font-size:12.5px!important}body .live-bottom-stack *{box-shadow:none!important;filter:none!important}
+/* One row per order being carried */
+#stopList{grid-column:1/-1;background:var(--surface);border-top:1px solid var(--hair-strong)}#stopList[hidden]{display:none}
+.stop{display:grid;grid-template-columns:26px minmax(0,1fr) 132px;align-items:stretch;min-height:62px;border-top:1px solid var(--hair)}.stop:first-child{border-top:0}.stop>b{align-self:center;padding-left:12px;font-weight:500;color:var(--muted)}
+.stop>span{align-self:center;padding:8px 10px;font-size:15px;font-weight:600;line-height:1.25;color:#fff}.stop small{display:block;font-size:12px;font-weight:400;color:var(--muted);margin-top:2px}
+#stopList .stop button{border:0;border-left:1px solid var(--ink);border-radius:0!important;background:#e8edf0;color:#0c0f11;font-size:15px;font-weight:650;min-height:62px}.stop.done{min-height:46px}.stop.done>span{color:var(--muted);font-weight:500}
+body.many-stops .live-map-view.active .live-bottom-stack .floating-shift{display:none!important}body.many-stops .live-map-view.active .quick-next{grid-column:1/-1}

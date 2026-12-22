@@ -10,6 +10,18 @@ const NOISE = [
   /^\s*\$?[0-9.,]+\s*$/, /^\s*\d{1,2}:\d{2}\s*(?:am|pm)?\s*$/i
 ];
 
+// Restaurant names on a stacked card. Uber lists each pickup only on cards that also print "1 dropoff" or similar.
+export function stackMerchants(lines,start,count){
+ const end=lines.findIndex((l,i)=>i>start&&/^\d+\s+drop.?offs?\b/i.test(l));if(start<0||end<0||count<2)return null;
+ const names=[];
+ for(const line of lines.slice(start+1,end)){
+  const open=names.length&&(names.at(-1).split('(').length>names.at(-1).split(')').length);
+  if(open||(names.length&&line.startsWith('(')))names[names.length-1]+=' '+line;
+  else if(line.length>=3&&/[a-z]{2}/i.test(line)&&!/guaranteed|exclusi|incl\. tip|^accept|^decline/i.test(line))names.push(line);
+ }
+ return names.length>1&&names.length<=count?names:null;
+}
+
 export function parseOfferText(rawText = '') {
   const text = String(rawText || '').replace(/\r/g, '');
   const lines = text.replace(/([^\n]+&[^\n]*)\n(?=(?!Accept\b|Decline\b|Match\b)[A-Za-z0-9.' -]+(?:,|$))/gm,'$1 ').split('\n').map(s => s.trim()).filter(Boolean);
@@ -61,7 +73,7 @@ export function parseOfferText(rawText = '') {
   if (miles != null) confidence += 0.28;
   if (etaMinutes != null) confidence += 0.18;
   if (merchant) confidence += 0.16;
-  return { payout, miles, etaMinutes, merchant, destinationText, isShop, itemCount, isAddOn, stackCount, offerKind, confidence: Number(Math.min(confidence, 1).toFixed(2)), rawText: text };
+  return { payout, miles, etaMinutes, merchant, destinationText, isShop, itemCount, isAddOn, stackCount, merchants: stackMerchants(lines, summaryIndex, stackCount), offerKind, confidence: Number(Math.min(confidence, 1).toFixed(2)), rawText: text };
 }
 
 export function effectiveOfferRate({ payout, miles, etaMinutes, isShop, itemCount, mode = 'normal' }) {

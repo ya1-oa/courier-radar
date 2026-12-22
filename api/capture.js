@@ -76,6 +76,7 @@ export default async function handler(req,res){
    if(!dbConfigured())throw new Error('Database unavailable');
    const result=await radarOrder(driverId,'capture',{...readGPS(body),raw_text:parsed.rawText,payout:parsed.payout,miles:parsed.miles,eta_minutes:parsed.etaMinutes,merchant:parsed.merchant,is_shop:parsed.isShop,item_count:parsed.itemCount,parser_confidence:parsed.confidence,vehicle:body.vehicle||'ebike',offer_kind:parsed.offerKind,stack_count:parsed.stackCount});
    if(result.error||!result.persisted)throw new Error('No persistence confirmation');
+   if(parsed.merchants&&result.id&&!result.duplicate)await patch('offers?id=eq.'+result.id+'&driver_id=eq.'+driverId,{merchants:parsed.merchants}).catch(()=>console.error('Stack names not saved'));
    let destinationSaved=false;
    if(destination&&result.id){try{
     const rows=await patch('offers?id=eq.'+result.id+'&driver_id=eq.'+driverId,destinationFields(destination,drop,body.vehicle));

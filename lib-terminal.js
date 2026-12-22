@@ -75,14 +75,15 @@ export async function loadHistory(driver,now=Date.now()){
  // A failed source is reported by name. Its panel says unavailable instead of showing an empty result.
  const guard=(source,p)=>p.catch(()=>{failures.push(source);return null});
  const read=(table,fields,limit)=>newest(table+f+'&captured_at=gte.'+since+'&order=captured_at.desc,id.desc&select='+fields,limit);
- const [offers,events,pings,shifts,logs,merchants]=await Promise.all([
+ const [offers,events,pings,shifts,logs,merchants,scans]=await Promise.all([
   read('offers',HISTORY_FIELDS.offers,2000),read('offer_events',HISTORY_FIELDS.events,5000),read('presence',HISTORY_FIELDS.pings,10000),
   select('shifts'+f+'&started_at=gte.'+since+'&order=started_at.desc&limit=100'),
   guard('model log',newest('recommendation_logs'+f+'&context=eq.minute_model&created_at=gte.'+since+'&order=created_at.desc,id.desc&select='+HISTORY_FIELDS.logs,4000)),
-  guard('merchant catalogue',select('restaurant_merchants?active=eq.true&limit=2000&select=lat,lng'))
+  guard('merchant catalogue',select('restaurant_merchants?active=eq.true&limit=2000&select=lat,lng')),
+  guard('map scans',select('recommendation_logs'+f+'&context=eq.heatmap_observation&created_at=gte.'+since+'&order=created_at.desc&limit=1000&select=created_at,origin_lat,origin_lng'))
  ]);
  const vehicle=normalizeVehicle(shifts[0]?.vehicle);
- return {now,offers,events,shifts,logs,merchants,failures,vehicle,
+ return {now,offers,events,shifts,logs,merchants,scans,rawPings:pings.filter(p=>!['offline','shift_end'].includes(p.event)).length,failures,vehicle,
   limits:{offers:offers.length===2000,events:events.length===5000,pings:pings.length===10000,logs:logs?.length===4000},
   pings:pings.filter(p=>!['offline','shift_end'].includes(p.event)&&(!p.vehicle||p.vehicle===vehicle))};
 }
@@ -200,6 +201,26 @@ export function buildHistory({now,offers,events,pings,shifts,logs,merchants,vehi
  };
 }
 
+// Where every GPS reading went. Screen captures and order taps carry a fix too, but exposureData() reads only the
+// presence table, so this also measures what verified time would be if those fixes counted.
+export function gpsAudit({now,offers,events,pings,shifts,scans,rawPings}){
+ const place=(rows,time)=>rows.filter(x=>point(x)&&Number.isFinite(Date.parse(x[time]))).map(x=>({captured_at:x[time],...point(x)}));
+ const captures=place(offers,'captured_at'),taps=place(events.filter(e=>e.event!=='observed'),'captured_at'),maps=scans&&place(scans.map(s=>({created_at:s.created_at,lat:s.origin_lat,lng:s.origin_lng})),'created_at');
+ const background=place(pings,'captured_at'),minutes=x=>x.spans.reduce((s,p)=>s+(p.r-p.l)/M,0);
+ const seen=new Set(),merged=[...background,...captures,...taps,...maps||[]].sort((a,b)=>at(a)-at(b)).filter(p=>!seen.has(at(p))&&seen.add(at(p)));
+ const base={offers,events,shifts,now},now_=exposureData({...base,pings:background}),all=exposureData({...base,pings:merged});
+ const hits=d=>d.arrivals.filter(o=>d.spans.some(s=>at(o)>=s.l&&at(o)<=s.r)).length;
+ const open=shifts.map(s=>({a:Date.parse(s.started_at),b:s.ended_at?Date.parse(s.ended_at):now})).filter(w=>w.b>w.a);
+ const busy=offers.flatMap(o=>periods(events.filter(e=>e.offer_id===o.id),now)),online=unionMinutes(open);
+ // Time both online and delivering, by inclusion-exclusion on interval unions.
+ const delivering=online+unionMinutes(busy)-unionMinutes([...open,...busy]);
+ const gaps=background.slice(1).map((p,i)=>(at(p)-at(background[i]))/1000).filter(g=>g>0&&g<6*3600).sort((a,b)=>a-b);
+ return {background:background.length,captures:captures.length,taps:taps.length,scans:maps?maps.length:null,distinct:merged.length,
+  otherVehicle:Math.max(0,rawPings-pings.length),offShift:background.filter(p=>!open.some(w=>at(p)>=w.a&&at(p)<=w.b)).length,
+  medianGap:gaps.length?r2(gaps[Math.floor(gaps.length/2)]):null,longGaps:gaps.filter(g=>g>150).length,gaps:gaps.length,
+  online:r2(online),delivering:r2(delivering),waiting:r2(online-delivering),verified:r2(minutes(now_)),verifiedOffers:hits(now_),withCaptures:r2(minutes(all)),withCapturesOffers:hits(all)};
+}
+
 const store=new Map();
 export async function terminal(driver,resource,fresh=false){
  if(resource==='pulse')return pulse(driver);
@@ -208,6 +229,6 @@ export async function terminal(driver,resource,fresh=false){
  // 30 days of GPS is the expensive read. Warm instances reuse it for four minutes; asOf always shows its true age.
  const hit=store.get(driver);
  if(!fresh&&hit&&Date.now()-Date.parse(hit.asOf)<4*M)return {...hit,cached:true};
- const input=await loadHistory(driver),loadMs=r2(performance.now()-start),result={loadMs,...buildHistory(input)};
+ const input=await loadHistory(driver),loadMs=r2(performance.now()-start),result={loadMs,...buildHistory(input),gps:gpsAudit(input)};
  store.set(driver,result);return result;
 }

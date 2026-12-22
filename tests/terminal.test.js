@@ -6,7 +6,7 @@ import {gammaCdf,gammaQuantile,arrivalPosterior,countForPrecision,evidenceRequir
 import {matrix,exposureData,estimator,calibration} from '../lib-matrix.js';
 import {forecastEarnings} from '../lib-forecast.js';
 import {marketCellFor,cellFeature} from '../lib-network.js';
-import {buildLive,buildHistory,independentWindows,terminal,BLOCKS} from '../lib-terminal.js';
+import {buildLive,buildHistory,independentWindows,terminal,gpsAudit,BLOCKS} from '../lib-terminal.js';
 import {aggregate,buildCells,coverage,stability} from '../nexus/model.js';
 import {LAYERS,scale} from '../nexus/layers.js';
 import {MATRICES,missing} from '../nexus/matrices.js';
@@ -91,6 +91,16 @@ test('a forgotten order is reported because it hides later exposure',()=>{
  const i=input(),o=i.offers.find(x=>x.state==='delivered'),events=i.events.filter(e=>e.offer_id!==o.id||e.event!=='delivered');
  const h=buildHistory({...i,events,offers:i.offers.map(x=>x===o?{...x,state:'accepted'}:x),logs:flat});
  assert.equal(h.quality.unclosed.length,1);assert.ok(coverage(h).minutes<coverage(history).minutes);assert.equal(history.quality.unclosed.length,0);
+});
+test('the GPS audit counts capture fixes and measures what they would add',()=>{
+ const p={lat:34.02,lng:-118.4},t=m=>iso(now-60*M+m*M),o={id:'a',state:'observed',payout:9,eta_minutes:15,captured_at:t(12),...p};
+ const g=gpsAudit({now,offers:[o],events:[{offer_id:'a',event:'observed',captured_at:t(12),...p}],shifts:[{started_at:t(0),ended_at:t(30)}],scans:[{created_at:t(16),origin_lat:p.lat,origin_lng:p.lng}],
+  pings:[{captured_at:t(10),...p},{captured_at:t(14),...p},{captured_at:t(40),...p}],rawPings:4});
+ // The 4-minute hole between background fixes fails alone; the capture in the middle closes it.
+ assert.equal(g.verified,0);assert.equal(g.verifiedOffers,0);assert.equal(g.withCaptures,6);assert.equal(g.withCapturesOffers,1);
+ assert.deepEqual([g.background,g.captures,g.taps,g.scans,g.distinct,g.offShift,g.otherVehicle,g.longGaps,g.online,g.waiting],[3,1,0,1,5,1,1,2,30,30]);
+ const i=input(),full=gpsAudit({...i,scans:null,rawPings:i.pings.length});
+ near(full.verified,exposureData(i).spans.reduce((s,x)=>s+(x.r-x.l)/M,0),.01);assert.ok(full.verified<=full.waiting+.01);assert.ok(full.withCaptures>=full.verified-.01);assert.equal(full.scans,null);
 });
 test('the registry is a closed graph over real layers, matrices and files',()=>{
  const ids=new Set([...ALGORITHMS,...SOURCES].map(x=>x.id));

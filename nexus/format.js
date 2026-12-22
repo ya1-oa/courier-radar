@@ -1,0 +1,14 @@
+const none='—',ok=v=>v!=null&&Number.isFinite(Number(v));
+export const money=(v,d=2)=>ok(v)?(v<0?'−$':'$')+Math.abs(v).toFixed(d):none;
+export const signed=(v,d=2)=>ok(v)?(v<0?'−':'+')+Math.abs(v).toFixed(d):none;
+export const pct=(v,d=1)=>ok(v)?(100*v).toFixed(d)+'%':none;
+export const fix=(v,d=2)=>ok(v)?Number(v).toFixed(d):none;
+export const int=v=>ok(v)?Math.round(v).toLocaleString('en-US'):none;
+export const mins=v=>!ok(v)?none:v<120?fix(v,0)+' min':fix(v/60,1)+' h';
+const la=o=>new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',...o});
+const clockFmt=la({hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}),stampFmt=la({month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}),shortFmt=la({hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+export const clock=t=>clockFmt.format(new Date(t)),stamp=t=>t==null?none:stampFmt.format(new Date(t)),hhmm=t=>shortFmt.format(new Date(t));
+export const dayLabel=d=>new Intl.DateTimeFormat('en-US',{timeZone:'UTC',month:'short',day:'numeric'}).format(new Date(d+'T00:00:00Z'));
+export const age=(t,now=Date.now())=>{if(t==null)return none;const s=Math.max(0,Math.round((now-(typeof t==='number'?t:Date.parse(t)))/1000));return s<100?s+'s':s<6000?Math.round(s/60)+'m':s<172800?Math.round(s/3600)+'h':Math.round(s/86400)+'d'};
+export const title=s=>s?(s[0].toUpperCase()+s.slice(1).toLowerCase().replaceAll('_',' ')).replace(/gps/i,'GPS'):none;
+export const cellName=id=>id?id.replace(/^r\d+:/,'').replace(':',' / '):none;

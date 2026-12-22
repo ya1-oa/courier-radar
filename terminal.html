@@ -1,29 +1,28 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Radar / Operations</title>
-<link rel="stylesheet" href="/operations.css">
+<meta name="theme-color" content="#0c0f11">
+<title>Radar terminal</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.10.0/dist/maplibre-gl.css">
+<link rel="stylesheet" href="/nexus/nexus.css">
 </head>
-<body>
-<header><nav><strong><i></i>Radar</strong><span>Operations</span><a href="/">Rider view ↗</a></nav></header>
-<main>
-<form id="auth" hidden><h1>Connect to Radar</h1><label for="key">Existing capture token</label><input id="key" type="password" autocomplete="off" required><button>Connect</button></form>
-<div class="toolbar"><span id="status" role="status">Connecting…</span><button id="sync">Refresh</button><button id="exit" hidden>Disconnect</button></div>
-<div id="dash" hidden>
-<section class="intro"><div><span id="shift"></span><h1 id="command"></h1><p id="why"></p></div><div id="goal"></div></section>
-<div id="metrics"></div>
-<div class="grid">
-<section><h2>Arrival estimates</h2><p id="basis"></p><div id="models"></div><div id="calibration"></div></section>
-<section><h2>End-of-shift forecast</h2><div id="forecast"></div><p id="forecastNote"></p></section>
-</div>
-<section><h2>Probability of an offer within five minutes</h2><div id="legend"></div><div id="trend"></div></section>
-<section><h2>Offer decisions and results</h2><div id="decisions"></div></section>
-<div class="grid">
-<section><h2>Observed locations</h2><div id="map"></div><p id="mapnote"></p></section>
-<section><h2>Repositioning</h2><div id="zones"></div><h2>Merchant activity · 30 days</h2><div id="merchants"></div></section>
-</div>
-<section><h2>Minute reviews</h2><div id="audit"></div></section>
-<div class="grid"><section><h2>Recent offers</h2><div id="feed"></div></section><section><h2>Delivery payouts</h2><div id="chart"></div></section></div>
-<p id="note">Los Angeles time · Workday starts at 4 am. Estimates use your captured offers and available GPS intervals. Uber’s dispatch queue is unavailable.</p>
-</div>
-</main><script type="module" src="/operations.js"></script></body></html>
+<body class="locked">
+<header id="strip" aria-label="Live telemetry"></header>
+<aside id="left" aria-label="Map layers and algorithms"><div id="layers"></div><div id="algorithms"></div></aside>
+<main id="stage">
+ <div id="map"></div><canvas id="overlay" aria-hidden="true"></canvas>
+ <div id="legend"></div>
+ <div id="mapctl" role="group" aria-label="Map controls"></div>
+ <p id="mapmsg" role="status" hidden></p>
+ <form id="auth" hidden><h1>Connect to Radar</h1><p id="authmsg">Use the same capture token as the rider app.</p><label for="key">Capture token</label><input id="key" type="password" autocomplete="off" required><button>Connect</button></form>
+</main>
+<div id="time" aria-label="Time filter"></div>
+<aside id="right" aria-label="Inspector" tabindex="-1"></aside>
+<section id="dock" aria-label="Analysis"><nav id="tabs" role="tablist"></nav><div id="pane" role="tabpanel" tabindex="-1"></div></section>
+<div class="grip" id="gripL" role="separator" aria-orientation="vertical" aria-label="Resize layer panel" tabindex="0"></div>
+<div class="grip" id="gripR" role="separator" aria-orientation="vertical" aria-label="Resize inspector" tabindex="0"></div>
+<div class="grip" id="gripD" role="separator" aria-orientation="horizontal" aria-label="Resize analysis dock" tabindex="0"></div>
+<div id="tip" hidden></div>
+<script type="module" src="/nexus/main.js"></script>
+</body></html>

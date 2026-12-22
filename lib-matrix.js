@@ -51,6 +51,23 @@ export function evaluateWindow(log,data,now){
   outcome_qualified_offer:!!hit,outcome_offer_minutes:hit?(at(hit)-a)/M:null,
   outcome_offer_payout:hit?Number(hit.payout):null,calibration_error:Number(!!hit)-log.evidence.next5Probability};
 }
+// The decision model's own estimator. matrix() calls it at the rider's position; the operations
+// terminal calls the same function at each cell centre, so the map never shows a second formula.
+export function estimator({data,learning,now,block}){
+ return point=>{
+  const local=data.sample(point),recent=data.sample(point,now-45*M),same=data.sample(point,0,block);
+  const models=[local,recent,same].map(({minutes,count},i)=>{
+   // Gamma(1,60 minutes) prior, Gamma-Poisson posterior predictive survival.
+   const shape=count+1,beta=minutes+60;
+   return {name:names[i],minutes,count,perHour:60*shape/beta,p5:1-(beta/(beta+5))**shape,weight:learning.weights[i],brier:learning.scores[i]};
+  });
+  const lambda=models.reduce((v,m)=>v+m.weight*m.perHour,0);
+  const avg=local.count?sum(local.rows,o=>+o.payout)/local.count:null;
+  const eta=local.count?sum(local.rows,o=>+o.eta_minutes)/local.count:null;
+  return {minutes:local.minutes,count:local.count,lambda,wait:60/lambda,avg,eta,
+   p5:sum(models,m=>m.weight*m.p5),rate:avg?60*avg/(60/lambda+eta):null,models};
+ };
+}
 export function matrix(input,data=exposureData(input)){
  const {offers,events,pings,shifts,settings={},logs=[],heatmaps=[],now,fix}=input;
  const policy=settings.dispatch_policy||{},clock=shiftClock(now,policy.stopTime),h=clock.remainingMinutes;
@@ -64,19 +81,7 @@ export function matrix(input,data=exposureData(input)){
  const block=dispatchBlock(now),pooled=data.sample(null),baseline=data.sample(null,0,block);
  const speed=Number(settings['speed_'+settings.active_speed_level+'_mph'])||12;
  const travel=d=>Math.ceil(60*d*1.25/Math.max(3,speed));
- const estimate=point=>{
-  const local=data.sample(point),recent=data.sample(point,now-45*M),same=data.sample(point,0,block);
-  const models=[local,recent,same].map(({minutes,count},i)=>{
-   // Gamma(1,60 minutes) prior, Gamma-Poisson posterior predictive survival.
-   const shape=count+1,beta=minutes+60;
-   return {name:names[i],minutes,count,perHour:60*shape/beta,p5:1-(beta/(beta+5))**shape,weight:learning.weights[i],brier:learning.scores[i]};
-  });
-  const lambda=models.reduce((v,m)=>v+m.weight*m.perHour,0);
-  const avg=local.count?sum(local.rows,o=>+o.payout)/local.count:null;
-  const eta=local.count?sum(local.rows,o=>+o.eta_minutes)/local.count:null;
-  return {minutes:local.minutes,count:local.count,lambda,wait:60/lambda,avg,eta,
-   p5:sum(models,m=>m.weight*m.p5),rate:avg?60*avg/(60/lambda+eta):null,models};
- };
+ const estimate=estimator({data,learning,now,block});
  const current=fresh?estimate(pos):null;
  const reliable=m=>m?.minutes>=30&&m.count>=3;
  const range=remainingBatteryMiles(policy,offers),horizon=Math.min(h,60);
@@ -112,12 +117,13 @@ export function matrix(input,data=exposureData(input)){
   return w?{...o,eta_minutes:Math.max(1,(w.b-w.a)/M)}:o;
  });
  const completed=sample.filter(finished),completion=(completed.length+1)/(sample.length+2);
- const forecast=forecastEarnings({orders:sample,earned:todayEarned,target:goal,minutes:h,
-  model:{verifiedAvailableMinutes:pooled.minutes,pooled:{rate:(pooled.count+1)/(pooled.minutes+60)*completion}}});
+ const forecastInput={orders:sample,earned:todayEarned,target:goal,minutes:h,
+  model:{verifiedAvailableMinutes:pooled.minutes,pooled:{rate:(pooled.count+1)/(pooled.minutes+60)*completion}}};
+ const forecast=forecastEarnings(forecastInput);
  const evidence={version:'matrix-3',minuteKey:Math.floor(now/M),...clock,goal,todayEarned,remaining,requiredRate:h?remaining*60/h:null,
   forecast,learning,current,models:current?.models||[],candidates,target,idleMinutes:idle.minutes,gpsFresh:fresh,
   next5Probability:!idle.busy&&reliable(current)&&h>=5?current.p5:null,block,blockSamples:baseline.count,range,
   heatmap:heat?{capturedAt:heat.created_at,matches:heat.evidence.matches||[]}:null,exposureMinutes:pooled.minutes,
   coverage:'Captured offers in verified available intervals. No Uber queue access.'};
- return {action,reason,evidence,pos:fresh?pos:null,travel};
+ return {action,reason,evidence,pos:fresh?pos:null,travel,forecastInput};
 }

@@ -10,6 +10,7 @@ The dispatch model separates active delivery time from waiting time. A gap in GP
 
 - [Build history](BUILD_HISTORY.md) describes the iterations and their tradeoffs.
 - [Dispatch logic](lib-dispatch.js) contains the estimation rules.
+- [Operations terminal](TERMINAL.md) describes the map, matrices, model registry and their data sources.
 - [Dispatch tests](tests/dispatch.test.js) cover time blocks, GPS gaps and delivery transitions.
 - Run the local suite with `npm test`. To run the application locally with its API routes, use `npm ci` and `npm run dev`. See `.env.example` for optional integration configuration.
 

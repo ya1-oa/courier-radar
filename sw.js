@@ -1,5 +1,5 @@
-const CACHE='courier-radar-v59-stack-picker';
-const STATIC=['/','/styles.css','/app.js','/scanner.js','/lib-shift.js','/lib-parser.js','/map.js','/dark-map.js','/operations.js','/operations.css','/terminal.html','/lib-network.js','/lib-dispatch.js','/lib-screen.js','/ui.css','/manifest.webmanifest','/icon.svg'];
+const CACHE='courier-radar-v60-nexus-terminal';
+const STATIC=['/','/styles.css','/app.js','/scanner.js','/lib-shift.js','/lib-parser.js','/map.js','/dark-map.js','/terminal.html','/lib-network.js','/lib-dispatch.js','/lib-screen.js','/lib-posterior.js','/nexus/nexus.css','/nexus/main.js','/nexus/data.js','/nexus/model.js','/nexus/layers.js','/nexus/format.js','/nexus/map.js','/nexus/dom.js','/nexus/charts.js','/nexus/matrices.js','/nexus/matrix-view.js','/nexus/registry.js','/nexus/panels.js','/ui.css','/manifest.webmanifest','/icon.svg'];
 
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(STATIC)).then(()=>self.skipWaiting()));

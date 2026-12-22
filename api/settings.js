@@ -19,7 +19,7 @@ function clean(body={}){
 export default async function handler(req,res){
   cors(res); if(req.method==='OPTIONS')return res.status(204).end();
   if(req.method==='POST'&&req.query?.resource==='minute'){
-    try{return await tick(req,res)}catch{return res.status(503).json({error:'Minute evaluation failed'})}
+    try{return await tick(req,res)}catch(e){console.error('Minute evaluation',e.message);return res.status(503).json({error:'Minute evaluation failed'})}
   }
   const driverId=requireToken(req,res); if(!driverId)return;
   if(!dbConfigured())return res.status(503).json({error:'Supabase is not configured'});
@@ -63,5 +63,5 @@ export default async function handler(req,res){
       return res.status(200).json({ok:true,settings:out?.[0]||row});
     }
     return res.status(405).json({error:'GET/POST only'});
-  }catch(error){return res.status(500).json({error:error.message})}
+  }catch(error){console.error('Settings '+(req.query?.resource||''),error.message);return res.status(500).json({error:error.message})}
 }

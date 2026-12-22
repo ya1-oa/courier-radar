@@ -38,8 +38,9 @@ export async function evaluate(driver,now=Date.now(),source='foreground'){
  const ui=source==='foreground'?await select('recommendation_logs?driver_id=eq.'+driver+'&context=in.(ui_displayed,ui_route_opened)&order=created_at.desc&limit=150&select=context,action,evidence').catch(()=>[]):[];
  const pending=logs.map(l=>[l,evaluateWindow(l,data,now)]).filter(([,out])=>out).slice(0,12);
  await Promise.all(pending.map(async ([l,out])=>{
-  await patch('recommendation_logs?id=eq.'+l.id+'&driver_id=eq.'+driver+'&outcome_evaluated_at=is.null',out);
-  Object.assign(l,out);
+  // Scoring an old forecast must never stop the current one. An unsaved score is tried again next minute.
+  try{await patch('recommendation_logs?id=eq.'+l.id+'&driver_id=eq.'+driver+'&outcome_evaluated_at=is.null',out);Object.assign(l,out)}
+  catch(err){console.error('Forecast score not saved',err.message)}
  }));
  const {action,reason,evidence,pos}=matrix(input,data);
  const {target}=evidence;

@@ -17,7 +17,7 @@ function supabaseServerKey() {
 }
 export function dbConfigured() { return Boolean(process.env.SUPABASE_URL && supabaseServerKey()); }
 
-async function sbFetch(path, options = {}) {
+async function sbFetch(path, options = {}, tries = 2) {
   const base = process.env.SUPABASE_URL?.replace(/\/$/, ''), key = supabaseServerKey();
   if (!base || !key) throw new Error('Supabase is not configured');
   const authHeaders = key.startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {};
@@ -31,7 +31,15 @@ async function sbFetch(path, options = {}) {
       ...(options.headers || {})
     }
   });
-  if (!res.ok) throw new Error(`Supabase ${res.status}: ${await res.text()}`);
+  if (!res.ok) {
+    const detail = await res.text();
+    // Supabase's clocks can disagree by a second. It refuses before running anything, so writes are safe to repeat.
+    if (tries > 0 && res.status === 401 && detail.includes('JWT issued at future')) {
+      await new Promise(done => setTimeout(done, 700));
+      return sbFetch(path, options, tries - 1);
+    }
+    throw new Error(`Supabase ${res.status}: ${detail}`);
+  }
   const text = await res.text(); return text ? JSON.parse(text) : null;
 }
 export async function insert(table, row) { return sbFetch(table, { method: 'POST', body: JSON.stringify(row) }); }

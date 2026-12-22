@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>Local screenshot reader</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+onmessage=async({data,source})=>{
+ if(source!==parent||!(data.file instanceof Blob))return;
+ let worker;
+ try{
+  worker=await Tesseract.createWorker('eng',1,{cacheMethod:'none',workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js'});
+  const {data:r}=await worker.recognize(data.file);
+  parent.postMessage({id:data.id,text:r.text,lines:(r.lines||[]).map(l=>({text:l.text,bbox:l.bbox}))},'*');
+ }catch{parent.postMessage({id:data.id,error:true},'*')}
+ finally{await worker?.terminate()}
+};
+</script>

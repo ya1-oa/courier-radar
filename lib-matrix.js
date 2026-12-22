@@ -20,19 +20,19 @@ export function calibration(logs){
  const raw=scores.map(x=>Math.exp(-2*x/Math.sqrt(n+1)));
  return {n,brier:n?loss/n:null,weights:raw.map(x=>x/sum(raw,v=>v)),scores:scores.map(x=>n?x/n:null)};
 }
+const inside=(o,list)=>list.some(s=>at(o)>s.l&&at(o)<=s.r);
+const sampler=(spans,arrivals)=>(point,after=0,block=null)=>{
+ const segments=spans.filter(s=>s.r>after&&(!block||block===s.block)&&(!point||s.located&&dist(s.a,point)<.5&&dist(s.b,point)<.5));
+ const minutes=sum(segments,s=>s.r-Math.max(s.l,after))/M;
+ const rows=arrivals.filter(o=>at(o)>after&&(!point||dist(o,point)<.5)&&inside(o,segments));
+ return {minutes,count:rows.length,rows};
+};
 // Offers that arrived while idle, over all idle time. An offer counts in the wait it ended, so a long quiet wait and the
 // offer that broke it are always counted together.
 export function exposureData(input){
  const idle=idleTime(input),{spans}=idle;
- const inside=(o,list)=>list.some(s=>at(o)>s.l&&at(o)<=s.r);
  const arrivals=input.offers.filter(o=>valid(o)&&o.offer_kind!=='addon'&&inside(o,spans));
- const sample=(point,after=0,block=null)=>{
-  const segments=spans.filter(s=>s.r>after&&(!block||block===s.block)&&(!point||s.located&&dist(s.a,point)<.5&&dist(s.b,point)<.5));
-  const minutes=sum(segments,s=>s.r-Math.max(s.l,after))/M;
-  const rows=arrivals.filter(o=>at(o)>after&&(!point||dist(o,point)<.5)&&inside(o,segments));
-  return {minutes,count:rows.length,rows};
- };
- return {sample,spans,arrivals,idle};
+ return {sample:sampler(spans,arrivals),spans,arrivals,idle};
 }
 export function evaluateWindow(log,data,now){
  const a=Date.parse(log.created_at),b=a+5*M,origin={lat:log.origin_lat,lng:log.origin_lng};
@@ -129,6 +129,38 @@ export function matrix(input,data=exposureData(input)){
  return {action,reason,evidence,pos:fresh?pos:null,travel,forecastInput};
 }
 
+// What the next hour is worth at the rider's position and at each recorded spot within three miles, travel included.
+function options(input,data,{evidence:e,pos,travel},ahead=0){
+ const now=input.now+ahead*M,pooled=data.sample(null),H=Math.min(60,e.remainingMinutes-ahead);
+ const pay=pooled.count?sum(pooled.rows,o=>+o.payout)/pooled.count:null,eta=pooled.count?sum(pooled.rows,o=>+o.eta_minutes)/pooled.count:null;
+ const estimate=estimator({data,learning:e.learning,now,block:dispatchBlock(now)});
+ const value=(p,d)=>{const m=estimate(p),trip=d?travel(d):0;return {...m,trip,distance:d,worth:pooled.count?60*(m.avg??pay)/(m.wait+(m.eta??eta))*Math.max(0,H-trip)/60:null}};
+ const spots=[];
+ if(pooled.count)for(const o of [...data.arrivals].reverse()){
+  const d=dist(pos,o);
+  if(!(d<=3)||d<.25||spots.some(s=>dist(s,o)<.35)||(e.range!=null&&e.range<d*1.25+1))continue;
+  spots.push({lat:+o.lat,lng:+o.lng,zone:dispatchZone(o.lat,o.lng),...value(o,d)});
+  if(spots.length===20)break;
+ }
+ return {H,here:value(pos,0),spots:spots.sort((a,b)=>b.worth-a.worth)};
+}
+export const MOVE_GAIN=.5;
+const strong=m=>m.minutes>=30&&m.count>=3;
+// Where the same model goes from here if no offer arrives: it is rerun with the extra idle time added at this spot.
+// Not a guess at the future, only the arithmetic of continued silence. moveIn is when moving would first pay.
+export function outlook(input,data,result){
+ const {evidence:e,pos}=result;
+ if(!pos||e.idleMinutes==null||e.current==null||e.remainingMinutes<=0||input.offers.some(o=>working(o)&&at(o)>=Date.parse(input.shifts.find(s=>!s.ended_at)?.started_at)))return null;
+ const p=m=>Math.round(m*1e5)/1e5,steps=[];let moveIn=null;
+ for(let k=0;k<=30&&k<e.remainingMinutes;k+=5){
+  const more=k?{...data,spans:[...data.spans,{l:input.now,r:input.now+k*M,a:pos,b:pos,located:true,block:dispatchBlock(input.now)}]}:data;
+  const view=k?{...more,sample:sampler(more.spans,data.arrivals)}:data,{here,spots}=options(input,view,result,k),best=spots[0];
+  steps.push({k,p5:p(here.p5),models:here.models.map(m=>p(m.p5)),perHour:p(here.lambda),stay:here.worth==null?null:money(here.worth),
+   go:best?{lat:best.lat,lng:best.lng,zone:best.zone,worth:money(best.worth),trip:best.trip,strong:strong(best)}:null});
+  if(moveIn==null&&best&&best.worth>=here.worth+MOVE_GAIN)moveIn=k;
+ }
+ return {asOf:new Date(input.now).toISOString(),names,weights:e.learning.weights.map(p),strong:strong(e.current),steps,moveIn};
+}
 // Answers "where should I wait?" on request. Unlike the automatic advice it always answers, so it says how strong the
 // evidence is. The overall-rate prior keeps one lucky offer from looking like a proven spot.
 export function waitSpot(input,data=exposureData(input)){
@@ -138,22 +170,11 @@ export function waitSpot(input,data=exposureData(input)){
  if(!pos)return answer('GPS_STALE','Radar needs a fresh location. Allow location access and try again.');
  if(e.idleMinutes===0&&input.offers.some(o=>['accepted','arrived','picked_up'].includes(o.state)))return answer('ON_DELIVERY','Finish your current order first.');
  if(e.remainingMinutes<=0)return answer('STOP_TIME','Your planned stop time has passed.');
- const pooled=data.sample(null);
- if(!pooled.count)return answer('NO_DATA','No offers recorded on shift in the last 90 days, so no spot is better than another yet.');
- const pay=sum(pooled.rows,o=>+o.payout)/pooled.count,eta=sum(pooled.rows,o=>+o.eta_minutes)/pooled.count,H=Math.min(60,e.remainingMinutes);
- const estimate=estimator({data,learning:e.learning,now:input.now,block:e.block});
- const value=(p,d)=>{const m=estimate(p),trip=d?travel(d):0;return {...m,trip,distance:d,worth:60*(m.avg??pay)/(m.wait+(m.eta??eta))*Math.max(0,H-trip)/60}};
- const here=value(pos,0),spots=[];
- for(const o of [...data.arrivals].reverse()){
-  const d=dist(pos,o);
-  if(!(d<=3)||d<.25||spots.some(s=>dist(s,o)<.35)||(e.range!=null&&e.range<d*1.25+1))continue;
-  spots.push({lat:+o.lat,lng:+o.lng,zone:dispatchZone(o.lat,o.lng),...value(o,d)});
-  if(spots.length===20)break;
- }
- spots.sort((a,b)=>b.worth-a.worth);
- const best=spots[0],strong=m=>m.minutes>=30&&m.count>=3;
+ const {here,spots}=options(input,data,{evidence:e,pos,travel});
+ if(here.worth==null)return answer('NO_DATA','No offers recorded on shift in the last 90 days, so no spot is better than another yet.');
+ const best=spots[0];
  const facts=m=>m.count+(m.count===1?' offer':' offers')+' in '+Math.round(m.minutes)+' idle min there';
- if(!best||best.worth<here.worth+.5){
+ if(!best||best.worth<here.worth+MOVE_GAIN){
   const known=spots.filter(s=>s.count).sort((a,b)=>b.lambda-a.lambda)[0];
   return answer('STAY','Stay here. No recorded spot is worth the ride.'+(here.count?' '+here.count+(here.count===1?' offer':' offers')+' in '+Math.round(here.minutes)+' idle min at this spot.':'')+(known?' Best record nearby: '+known.zone+', '+facts(known)+'.':'')+(strong(here)?'':' Thin evidence.'));
  }

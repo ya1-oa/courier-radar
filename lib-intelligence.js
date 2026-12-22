@@ -1,5 +1,5 @@
 import {select,insert,patch,newest} from './api/_shared.js';
-import {exposureData,matrix,evaluateWindow} from './lib-matrix.js';
+import {exposureData,matrix,evaluateWindow,outlook} from './lib-matrix.js';
 import {activeModels,prepare,shadow} from './lib-neural.js';
 import {finished,periods} from './lib-shift.js';
 import {milesBetween} from './lib-dispatch.js';
@@ -42,7 +42,8 @@ export async function evaluate(driver,now=Date.now(),source='foreground'){
   try{await patch('recommendation_logs?id=eq.'+l.id+'&driver_id=eq.'+driver+'&outcome_evaluated_at=is.null',out);Object.assign(l,out)}
   catch(err){console.error('Forecast score not saved',err.message)}
  }));
- const {action,reason,evidence,pos}=matrix(input,data);
+ const result=matrix(input,data),{action,reason,evidence,pos}=result;
+ const next=source==='foreground'?outlook(input,data,result):null;
  const {target}=evidence;
  // Shadow only: recorded after the decision is made, so it cannot change it. Any failure is dropped here.
  if(evidence.next5Probability!=null)try{
@@ -58,9 +59,9 @@ export async function evaluate(driver,now=Date.now(),source='foreground'){
    logged=!!saved; if(saved)logs.unshift(saved);
   }catch(err){if(/23505|minute_model_once/.test(err.message))logged=true;else throw err}
  }
- return {action,reason,evidence,logged,asOf:new Date(now).toISOString(),decisions:outcomeHistory(input),history:logs.slice(0,90).map(l=>({
+ return {action,reason,evidence,outlook:next,logged,asOf:new Date(now).toISOString(),decisions:outcomeHistory(input),history:logs.slice(0,90).map(l=>({
   at:l.created_at,action:l.action,reason:l.reason,
-  display:ui.find(j=>j.evidence?.minuteKey===l.evidence?.minuteKey&&j.action===l.action)?.context?.slice(3),p5:l.evidence?.next5Probability,models:l.evidence?.models?.map(x=>x.p5),
+  display:ui.find(j=>j.evidence?.minuteKey===l.evidence?.minuteKey&&j.action===l.action)?.context?.slice(3),p5:l.evidence?.next5Probability,now:l.evidence?.current?.p5,models:l.evidence?.models?.map(x=>x.p5),
   outcome:l.outcome_evaluated_at?l.outcome_qualified_offer:null,source:l.source}))};
 }
 

@@ -1,4 +1,4 @@
-// Local terminal on SYNTHETIC rows: node tests/support/serve.js [port] [scenario]. Scenarios: full, sparse, empty, down.
+// Local terminal on SYNTHETIC rows: node tests/support/serve.js [port] [scenario]. Scenarios: full, sparse, nogps, empty, down.
 import http from 'node:http';
 import {readFileSync,existsSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -10,6 +10,7 @@ Object.assign(process.env,{CAPTURE_TOKEN:'fixture-token',SUPABASE_URL:'https://s
 const now=Date.now(),cache=tmpdir()+'/radar-synthetic-'+Math.floor(now/600000)+'.json';
 let db;
 if(scenario==='full'){db=existsSync(cache)?JSON.parse(readFileSync(cache)):synthesize({now});writeFileSync(cache,JSON.stringify(db))}
+else if(scenario==='nogps'){db=synthesize({now,days:2,every:20});db.presence=db.presence.filter((_,i)=>i%40<3)}
 else if(scenario==='sparse')db=synthesize({now,days:0,every:3});
 else db={};
 const api=postgrest(db);globalThis.fetch=scenario==='down'?async()=>{throw Error('down')}:api.fetcher;

@@ -79,9 +79,9 @@ body.nodock #gripD,body.noleft #gripL,body.noright #gripR{display:none}
 .maplibregl-ctrl-attrib{background:rgba(12,15,17,.8)!important;font-size:10px}.maplibregl-ctrl-attrib a{color:var(--dim)!important}.maplibregl-ctrl-attrib-button{filter:invert(.7)}
 @media(max-width:1500px){:root{--left:192px;--right:256px}.charts{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}#strip>*{padding:0 7px}#strip .lambda{display:none}}
 @media(max-width:900px){
- html,body{height:auto}body{overflow:auto;grid-template:"strip" 38px "stage" 62vh "time" 44px "right" auto "dock" auto "left" auto/minmax(0,1fr)}
+ html,body{height:auto}body{overflow:auto;grid-template:"strip" 38px "stage" 44vh "time" 44px "dock" auto "right" auto "left" auto/minmax(0,1fr)}
  body.locked{height:100dvh;overflow:hidden;grid-template:"strip" 38px "stage" minmax(0,1fr)/minmax(0,1fr)!important}
- #strip{position:sticky;top:0;z-index:9}body.nodock #pane{display:none}.grip{display:none}#left,#right{border:0;border-top:1px solid var(--line)}#dock{min-height:27px}#pane{height:70vh;flex:none}
+ #strip{position:sticky;top:0;z-index:9}body.nodock #pane{display:none}.grip{display:none}#left,#right{border:0;border-top:1px solid var(--line)}#dock{min-height:27px}#pane{height:auto;max-height:none;overflow:visible;flex:none}#tabs{height:46px;position:sticky;top:38px;z-index:8;background:var(--panel)}#tabs button{padding:0 16px;font-size:14px}#tabs .toggle{display:none}.graphbox{overflow-x:auto!important}.graph{width:820px;height:auto}.split>:first-child{border-right:0}.split>:last-child{border-left:0;border-top:1px solid var(--line)}
  #legend{top:54px;width:210px}#foldL,#foldR{display:none}#time .blocks button{white-space:nowrap}#legend .keys,#days{display:none}#time{overflow-x:auto}#time .blocks button{padding:6px 9px}.split,.algo{grid-template-columns:1fr;height:auto}.split>.matrix{height:46vh}.charts{grid-template-columns:1fr}.pickrow{padding:8px 11px}#mapctl button{min-width:38px;min-height:36px}.cols{grid-template-columns:1fr}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

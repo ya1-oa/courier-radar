@@ -13,9 +13,9 @@ import {money,fix,int,age,clock,title,cellName,dayLabel,stamp} from './format.js
 
 const PREFS='radar_nexus';
 const saved=(()=>{try{return JSON.parse(localStorage.getItem(PREFS))||{}}catch{return {}}})();
-const tall=innerHeight>=1200;
-const ui={layer:LAYERS.some(l=>l.id===saved.layer)?saved.layer:'arrivals',block:null,days:null,selected:null,algorithm:null,matrix:saved.matrix||'features',tab:saved.tab||'matrices',target:saved.target||.3,flows:false,moves:false,
- dock:saved.dock??tall,left:saved.left??true,right:saved.right??true,full:false,sizes:saved.sizes||{}};
+const tall=innerHeight>=1200,phone=innerWidth<=900;
+const ui={layer:LAYERS.some(l=>l.id===saved.layer)?saved.layer:'arrivals',block:null,days:null,selected:null,algorithm:null,matrix:saved.matrix||'features',tab:saved.tab||(phone?'algorithms':'matrices'),target:saved.target||.3,flows:false,moves:false,
+ dock:phone||(saved.dock??tall),left:saved.left??true,right:saved.right??true,full:false,sizes:saved.sizes||{}};
 const data={pulse:null,live:null,history:null,stats:null};
 let map=null,cells=new Map(),allCells=new Map(),fitted=false,scaleNow=null;
 const save=()=>{try{localStorage.setItem(PREFS,JSON.stringify({layer:ui.layer,matrix:ui.matrix,tab:ui.tab,target:ui.target,dock:ui.dock,left:ui.left,right:ui.right,sizes:ui.sizes}))}catch{}};
@@ -175,7 +175,7 @@ function gate(message){document.body.classList.add('locked');$('auth').hidden=fa
 function open(){document.body.classList.remove('locked');$('auth').hidden=true;client.start();strip();later('left','right','pane','paint')}
 
 $('auth').onsubmit=e=>{e.preventDefault();const v=$('key').value.trim();$('key').value='';if(v){token.set(v);open()}};
-fill($('tabs'),TABS.map(([id,n])=>h('button',{type:'button',role:'tab','data-tab':id,onclick:()=>{const close=ui.dock&&!ui.full&&ui.tab===id;ui.tab=id;save();dock(!close);save()}},n)),h('button.toggle',{type:'button',onclick:()=>{dock(ui.full||!ui.dock);save()}},'Open'));
+fill($('tabs'),TABS.map(([id,n])=>h('button',{type:'button',role:'tab','data-tab':id,onclick:()=>{const close=ui.dock&&!ui.full&&ui.tab===id&&innerWidth>900;ui.tab=id;save();dock(!close);save()}},n)),h('button.toggle',{type:'button',onclick:()=>{dock(ui.full||!ui.dock);save()}},'Open'));
 fill($('mapctl'),h('button',{type:'button',id:'foldL',onclick:()=>{ui.left=ui.full||!ui.left;leaveFull();layout();save()}},'Layers'),h('button',{type:'button',id:'foldR',onclick:()=>{ui.right=ui.full||!ui.right;leaveFull();layout();save()}},'Inspector'),h('button',{type:'button',onclick:()=>fit()},'Fit data'),h('button',{type:'button','aria-label':'Zoom out',onclick:()=>map?.zoom(-1)},'−'),h('button',{type:'button','aria-label':'Zoom in',onclick:()=>map?.zoom(1)},'+'));
 addEventListener('keydown',e=>{
  if(e.target.matches('input')||e.metaKey||e.ctrlKey||e.altKey||document.body.classList.contains('locked'))return;

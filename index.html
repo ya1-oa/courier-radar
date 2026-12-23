@@ -8,7 +8,7 @@
   <div class="live-top-stack compact-home">   <section id="startPlanner" class="start-planner home-sheet"><div><span id="startPlanType" class="eyebrow">DISPATCH MODEL</span><strong id="startPlanTitle">Hold position · learning</strong><span id="startPlanReason">Observed Uber offers and available GPS time drive this recommendation.</span><div id="scanProviders" class="scan-providers">Learning personal dispatch evidence.</div><button id="routeToTarget" class="route-to-target hidden" type="button">OPEN ROUTE ↗</button></div><button id="startPlanRefresh" class="planner-refresh scan-btn" aria-label="Refresh observed dispatch evidence"><span class="scan-art" aria-hidden="true"></span><span class="scan-label">SYNC</span></button></section>
    <div class="idle-command map-idle contextual-ui" id="idleCommand">
     <button id="adviceChip" type="button" aria-expanded="false" aria-controls="adviceBody"><b id="idleTimer">00:00</b><strong id="moveAction">Start shift</strong><span id="liveChance"></span></button>
-    <div id="adviceBody" hidden><p id="moveReason"></p><div id="liveModel"></div><div class="advice-actions"><button type="button" id="idleCTA" hidden></button><button type="button" id="waitSpot" hidden>Check again</button></div></div>
+    <div id="adviceBody" hidden><p id="moveReason"></p><div id="liveModel"></div><div class="advice-actions"><button type="button" id="idleCTA" hidden></button></div></div>
    </div>
   </div>
   <button id="locateBtn" class="home-locate" aria-label="Center on me"><span class="map-art map-locate" aria-hidden="true"></span></button>
@@ -23,7 +23,7 @@
     <div id="lastOrderType" class="sr-only">Waiting for capture</div><div id="zonePicker" class="zone-picker hidden"></div><section id="pocketWhy" class="pocket-why hidden"><div class="eyebrow">WHY THIS POCKET?</div><strong id="pocketWhyTitle">—</strong><div id="pocketWhyEvidence"></div></section>
     <details class="fallback-actions" open><summary>Order controls</summary><div class="actions"><button id="acceptBtn" class="primary">Accepted</button><button id="rejectBtn" class="ghost">Rejected</button><button id="cancelOrderBtn" class="cancel-order-btn" type="button">Cancel order</button></div></details>
    </div></details>
-   <div id="stopList" hidden></div><button id="finishOrder" class="ghost finish-order" type="button" hidden>Forgot to tap? Finished</button><button id="quickNext" class="quick-next hidden" type="button">Next</button><button id="shiftBtn" aria-label="Start shift" class="floating-shift"><span class="shift-pulse" aria-hidden="true"></span><span class="shift-action-icon" aria-hidden="true"></span><span class="shift-label">Start shift</span></button>
+   <button type="button" id="waitSpot" hidden>Where should I wait?</button><div id="stopList" hidden></div><button id="finishOrder" class="ghost finish-order" type="button" hidden>Forgot to tap? Finished</button><button id="quickNext" class="quick-next hidden" type="button">Next</button><button id="shiftBtn" aria-label="Start shift" class="floating-shift"><span class="shift-pulse" aria-hidden="true"></span><span class="shift-action-icon" aria-hidden="true"></span><span class="shift-label">Start shift</span></button>
   </div>
   <div class="sr-only">
    <b id="homeGoalRemaining"></b><span id="goalCaption"></span><b id="activityRate"></b><b id="idleBudget"></b><small id="idleSince"></small><span id="blockBadge"><i class="status-label"></i></span><span id="syncStatus"></span><span id="batteryDisplay"></span>

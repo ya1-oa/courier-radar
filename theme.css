@@ -75,3 +75,30 @@ html body .hint,html body .field small{font-size:12.5px!important}body .live-bot
 .stop>span{align-self:center;padding:8px 10px;font-size:15px;font-weight:600;line-height:1.25;color:#fff}.stop small{display:block;font-size:12px;font-weight:400;color:var(--muted);margin-top:2px}
 #stopList .stop button{border:0;border-left:1px solid var(--ink);border-radius:0!important;background:#e8edf0;color:#0c0f11;font-size:15px;font-weight:650;min-height:62px}.stop.done{min-height:46px}.stop.done>span{color:var(--muted);font-weight:500}
 body.many-stops .live-map-view.active .live-bottom-stack .floating-shift{display:none!important}body.many-stops .live-map-view.active .quick-next{grid-column:1/-1}
+/* Sized for a 390-point phone (iPhone 16e) held in one hand. Shorter still inside Safari, where its bars take space. */
+:root{--bar:50px;--navh:50px}
+.live-map-view.active{inset:calc(var(--bar) + env(safe-area-inset-top)) 0 calc(var(--navh) + env(safe-area-inset-bottom)) 0!important}
+body .bottom-nav{height:calc(var(--navh) + env(safe-area-inset-bottom))!important}body .nav-btn{min-height:0!important;height:var(--navh)}
+html body{padding-bottom:calc(var(--navh) + env(safe-area-inset-bottom))}body main{padding-bottom:16px}
+#moneyTop{gap:8px;padding:0 10px}#moneyTop b{font-size:20px}body #scanOpen{padding:0 16px}
+#adviceChip{min-height:42px;gap:10px;padding:0 10px}#adviceBody{padding:0 10px 10px;max-height:calc(100dvh - var(--bar) - var(--navh) - 42px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}#moveReason{padding:7px 0 5px}
+.live-map-view.active .home-locate{top:50px!important;right:8px!important;width:44px!important;height:44px!important}
+.advice-actions:not(:has(button:not([hidden]))){display:none}
+/* Idle: the question to ask Radar sits beside End shift, always in reach */
+.live-map-view.active .live-bottom-stack{grid-template-columns:minmax(0,1fr) 88px!important}
+.live-map-view.active #waitSpot{grid-column:1;min-height:56px;margin:0;border:0;border-radius:0!important;background:#e8edf0;color:#0c0f11;font-size:16px;font-weight:650}
+.live-map-view.active .quick-next{min-height:56px}.live-map-view.active .live-bottom-stack .floating-shift,.live-map-view.active .live-bottom-stack .floating-shift.live{height:56px!important;min-height:56px!important}
+/* Order card: one line, and only what the line does not already say when opened */
+.live-map-view.active .order-drawer>summary{min-height:46px!important;padding:6px 12px!important}
+#activeDeliveryStatus,#lastMerchant,#lastVerdict,.order-drawer .order-top,.order-drawer .fallback-actions>summary,body:not(.has-actionable-offer) #decisionWhy,.order-drawer.active-delivery #decisionWhy{display:none!important}
+.live-map-view.active .order-drawer .order-detail{padding:0 12px 12px!important}.live-map-view.active .order-drawer .order-meta{display:flex;flex-wrap:wrap;gap:2px 5px;margin:0;font-size:13px}.live-map-view.active .order-drawer #lastDestination{font-size:13px;margin-top:3px}
+.live-map-view.active .order-drawer #decisionWhy{border:0;background:none;padding:6px 0 0;margin:0;font-size:13px!important}.live-map-view.active .order-drawer .fallback-actions{margin:8px 0 0;padding:0;border:0;background:none}
+.stop,#stopList .stop button{min-height:56px}.stop{grid-template-columns:24px minmax(0,1fr) 118px}.stop>b{padding-left:10px}.live-map-view.active .finish-order{min-height:44px}
+/* Lists and forms */
+html body :is(.card,.history-section){padding:12px!important}html body :is(.page-title,.history-hero){padding:10px 12px!important}html body :is(.page-title h2,.history-hero h2){font-size:18px!important}
+html body .history-total{display:flex;align-items:baseline;gap:7px}html body .history-total strong{font-size:18px!important}html body .history-hero{align-items:baseline!important}
+html body .delivery-history-row{padding:0!important;min-height:56px;align-items:center;gap:0 10px!important}html body .history-main b{display:block;font-size:14.5px}html body .history-main>span{font-size:12.5px!important}
+html body .history-payout-edit{display:grid!important;justify-items:end;border:0!important;background:none!important;padding:4px 0 4px 14px!important;font-family:var(--mono)!important;font-size:15px!important;line-height:1.2}.history-payout-edit small{font:12px -apple-system,BlinkMacSystemFont,Arial,sans-serif;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+html body .stats>div{padding:8px 9px!important}html body .field{margin-top:11px}html body .speed-grid label{padding:7px 8px}
+@media(max-height:740px){#liveModel svg{max-height:104px}#liveModel .big b{font-size:21px}#liveModel .worths{margin-top:6px;padding-top:6px}#liveModel .run{margin-top:5px}}
+html body .cancel-order-btn{border-radius:3px!important;border:1px solid var(--hair-strong)!important;background:none!important;color:var(--bad,#eb6263)!important;min-height:44px;font-weight:500}

@@ -1,6 +1,6 @@
 import {bodyOf,claimTick,requireToken} from './api/_shared.js';
 import {evaluate} from './lib-intelligence.js';
-import {locate} from './lib-location.js';
+import {locate,locateMissed} from './lib-location.js';
 import feed from './api/feed.js';
 import stats from './api/stats.js';
 
@@ -13,6 +13,7 @@ export async function tick(req,res){
  const internal={method:'GET',headers:{'x-capture-token':process.env.CAPTURE_TOKEN}};
  const driver=requireToken(internal,res);if(!driver)return;
  const r=await evaluate(driver,Date.now(),'scheduler');
+ if(!claim.probe)await locateMissed(driver).catch(e=>console.error('Drop-off retry',e.message));
  if(!claim.probe)return res.status(200).json({action:r.action,logged:r.logged});
  let status=0,orders=null,captured=null,feedStatus=0,quickPay,quickCount;
  const then=Date.now();

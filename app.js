@@ -3,7 +3,8 @@ import {installScanner} from './scanner.js';
 import {liveHtml,suggestion,at} from './live.js';
 import {play,unlockSound,soundOn,setSound} from './sound.js';
 const safeText=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-import { initRadarMap, updateRadarMap, centerRadarMap } from './map.js';
+import { initRadarMap, updateRadarMap, centerRadarMap, drawDay } from './map.js';
+import {watchText,watchMoney,log,hud,sheen} from './fx.js';
 import { decideDispatchOffer,decideDispatchWait,dispatchZone,remainingBatteryMiles } from './lib-dispatch.js';
 
 const $=id=>document.getElementById(id),TOKEN_KEY='radar_token',PROFILE_KEY='radar_profile',SHIFT_KEY='radar_shift',ONBOARD_KEY='radar_onboard_v1',GOALS_KEY='radar_goals_v1';
@@ -31,7 +32,7 @@ function blockFor(d=new Date()){const h=d.getHours()+d.getMinutes()/60;if(h>=6&&
 async function api(path,opt={}){if(!token())throw new Error('Set your capture token first.');const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(path.includes('/feed?')?5500:12000),...opt,headers:{...headers(),...(opt.headers||{})}}),data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||`HTTP ${r.status}`);return data}
 function getLocation(fresh=false){return new Promise((resolve,reject)=>{if(!navigator.geolocation)return reject(new Error('Location unavailable'));navigator.geolocation.getCurrentPosition(p=>{position={lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy,capturedAt:p.timestamp};resolve(position)},reject,{enableHighAccuracy:true,maximumAge:fresh?0:45000,timeout:8000})})}
 let presenceBusy=false,lastPresenceSaved=0,presenceError='';
-async function pingPresence(event='heartbeat'){if(!shift()||!token()||presenceBusy)return;presenceBusy=true;try{const p=await getLocation(true);if(p.accuracy>100)throw new Error('GPS accuracy exceeds 100 m');const out=await api('/api/presence',{method:'POST',body:JSON.stringify({...p,event,vehicle:profile().vehicle})});if(!out.persisted)throw new Error('GPS not saved');lastPresenceSaved=Date.now();presenceError='';}catch(e){presenceError=e.message||'GPS unavailable';}finally{presenceBusy=false;renderTelemetry();}}
+async function pingPresence(event='heartbeat'){if(!shift()||!token()||presenceBusy)return;presenceBusy=true;try{const p=await getLocation(true);if(p.accuracy>100)throw new Error('GPS accuracy exceeds 100 m');const out=await api('/api/presence',{method:'POST',body:JSON.stringify({...p,event,vehicle:profile().vehicle})});if(!out.persisted)throw new Error('GPS not saved');lastPresenceSaved=Date.now();presenceError='';log('GPS saved, ±'+Math.round(p.accuracy)+' m');}catch(e){presenceError=e.message||'GPS unavailable';}finally{presenceBusy=false;renderTelemetry();}}
 function renderTelemetry(){const el=$('gpsTelemetry');if(el)el.textContent=!shift()?'GPS · offline':presenceError?'GPS · '+presenceError:lastPresenceSaved?'GPS · '+Math.round((Date.now()-lastPresenceSaved)/1000)+'s since saved':'GPS · awaiting fix';}
 function isOfferSignal(o){if(!o)return false;if(Number(o.payout)>0||Number(o.miles)>0||Number(o.eta_minutes)>0)return true;const t=String(o.raw_text||'').toLowerCase();return /(guaranteed|incl\. tip|includes expected tip|delivery|shop & deliver|add a delivery|accept request|\baccept\b)/.test(t)}
 function signalOffers(){return offers.filter(isOfferSignal)}
@@ -185,7 +186,7 @@ function recordAdvice(context){
 }
 let toastTimer;
 function notice(msg,sound){
- if(sound)play(sound);
+ if(sound)play(sound);log(msg);sheen();
  const el=$('receipt');el.hidden=false;el.textContent=msg;clearTimeout(toastTimer);
  toastTimer=setTimeout(()=>el.hidden=true,4500);
 }
@@ -193,7 +194,7 @@ async function refreshMatrix(force=false){
  if(matrixBusy||!token()||(!force&&Date.now()-matrixAt<54000))return;
  matrixBusy=true;
  try{
-  liveMatrix=await api('/api/settings?resource=intelligence');
+  liveMatrix=await api('/api/settings?resource=intelligence');{const p=liveMatrix?.outlook?.steps?.[0]?.p5;if(p!=null&&shift())log('Model rerun, '+(100*p).toFixed(1)+'% in 5 min')}
   matrixAt=Date.now();matrixError='';renderIdleCommand();renderLiveGoals();renderDispatchControls();renderMap();recordAdvice('displayed');
  }catch(e){matrixError='Model unavailable';liveMatrix=null;console.error(e)}
  finally{matrixBusy=false}
@@ -277,7 +278,7 @@ async function refreshCore(force){
   if(!first&&update&&previous.some(x=>x.id===update.id&&x.state!==update.state))
    notice(lifecycleLabel(update)+', '+money(update.final_payout??update.payout),orderActionBusy?null:{accepted:'accept',picked_up:'pickup',delivered:'finish'}[update.state]);
   const arrived=!first&&offers.find(o=>o.state==='observed'&&Date.now()-Date.parse(o.captured_at)<60000&&!previous.some(x=>x.id===o.id));
-  if(arrived)announceOffer(arrived.id);
+  if(arrived){announceOffer(arrived.id);sheen();log('Offer in: '+money(arrived.payout)+' '+(arrived.merchant||''))}
   if(f.summary){
    const summary=f.summary;
    statsData={...statsData,...summary,recentEvents:statsData?.recentEvents&&statsAt&&!changed?statsData.recentEvents:summary.recentEvents};
@@ -291,7 +292,26 @@ async function refreshCore(force){
   refreshStats(force||changed);refreshExtras(false);refreshMatrix(force||changed);refreshNetwork(changed);
  }
 }
-async function renderMap(){try{await initRadarMap();const shared=network.market?.length?network.market:null,base=shared||network.personal||[],clusterByCell=new Map(clusters.map(x=>[x.properties?.cell,x.properties])),features=base.map(f=>({...f,properties:{...f.properties,...(clusterByCell.get(f.properties?.cell)||{})}}));for(const cl of clusters){if(!features.some(f=>f.properties?.cell===cl.properties?.cell))features.push(cl)};const last=freshOffer()||activeRows()[0],destination=last?.dropoff_lat!=null&&last?.dropoff_lng!=null?{lat:Number(last.dropoff_lat),lng:Number(last.dropoff_lng),zone:last.dropoff_zone}:null,best=bestCell(),coords=best?.geometry?.type==='Polygon'?best.geometry.coordinates?.[0]:null,planned=mapsTarget(),target=planned?{...planned,lat:Number(planned.lat),lng:Number(planned.lng)}:null;await updateRadarMap({features,position,destination,target,history:statsData?.recentEvents||[],origins:signalOffers(),pickupEstimates:statsData?.pickupEstimates||[],merchantFlows:statsData?.merchantFlows||[],destinationCells:(statsData?.destinationCells||[]).filter(c=>c.block===blockFor()),restaurants:startPlan?.merchants||[],fit:false});$('networkBadge').textContent=shared?'NETWORK':'PERSONAL';$('networkBadge').classList.toggle('live',Boolean(shared));if($('currentCellLabel')){$('currentCellLabel').textContent=last?.market_cell||last?.dropoff_market_cell||'CELL LEARNING'}if($('homeMapStatus'))$('homeMapStatus').textContent=features.length?`${features.length} learned cells · tap a cell for offer flow, confidence, $/hr and merchants`:'Capture offers while online to train cells.';$('mapStatus').textContent=features.length?`${features.length} learned restaurant-flow cell${features.length===1?'':'s'} · HOT/WARM/COOL/DEAD is based on observed offer flow, payout quality, recency, and confidence.`:'Capture offers while online. Unknown Uber supply is inferred from the market response you observe: offers per online exposure-hour.';}catch(e){$('mapStatus').textContent=`Map unavailable: ${e.message}`}}
+// Today's ride, finished stops and the order in hand. Finished stops stay until the work day ends.
+const corner=o=>String(o?.dropoff_text||'').replace(/^.*\)\s*/,'').split(',')[0].trim();
+const pinned=o=>o.dropoff_lat!=null&&o.dropoff_lng!=null&&corner(o).includes('&');
+async function renderDay(){
+ try{
+  const d=statsData?.dayMap,offer=freshOffer(),rows=offer?[offer,...activeRows()]:activeRows(),stacked=carried();
+  const orders=rows.map(o=>{const got=o.state==='picked_up',have=stacked.filter(r=>r.o.id===o.id&&r.picked).map(r=>r.name);
+   return {id:o.id,pickups:got?[]:(d?.pickups?.[o.id]||[]).filter(p=>!have.includes(p.name)),drop:pinned(o)?{lat:o.dropoff_lat,lng:o.dropoff_lng,label:corner(o)}:null}});
+  if(await drawDay({lines:d?.lines||[],stops:d?.stops||[],orders,position})){play('lock');log('Drop-off on the map: '+corner(rows.find(pinned)))}
+ }catch(e){console.warn('Day map',e.message)}
+}
+function renderHud(){
+ const o=freshOffer()||activeRows()[0],d=statsData?.dayMap,drops=(d?.stops||[]).filter(s=>s.kind==='dropoff').length,age=position?.capturedAt?Math.max(0,Math.round((Date.now()-position.capturedAt)/1000)):null;
+ let head='';
+ if(o){const c=corner(o),known=c.length>5&&!/^(Dr|Rd|St|Ave|Blvd|Blva|Pl)$/i.test(c),away=pinned(o)&&position?geoMiles(position.lat,position.lng,o.dropoff_lat,o.dropoff_lng):null;
+  head=known?'Drop-off '+c+(away!=null?', '+away.toFixed(1)+' mi':c.includes('&')?', finding it':', street only'):'Drop-off not on the card'}
+ else if(position)head=position.lat.toFixed(5)+' '+position.lng.toFixed(5)+(position.accuracy?' ±'+Math.round(position.accuracy)+' m':'');
+ hud(head,shift()&&d?.points?d.miles.toFixed(1)+' mi tracked, '+drops+(drops===1?' drop-off':' drop-offs')+(age!=null?', GPS '+(age<120?age+' s':Math.round(age/60)+' min')+' ago':''):'');
+}
+async function renderMap(){renderDay();try{await initRadarMap();const shared=network.market?.length?network.market:null,base=shared||network.personal||[],clusterByCell=new Map(clusters.map(x=>[x.properties?.cell,x.properties])),features=base.map(f=>({...f,properties:{...f.properties,...(clusterByCell.get(f.properties?.cell)||{})}}));for(const cl of clusters){if(!features.some(f=>f.properties?.cell===cl.properties?.cell))features.push(cl)};const last=freshOffer()||activeRows()[0],destination=null,best=bestCell(),coords=best?.geometry?.type==='Polygon'?best.geometry.coordinates?.[0]:null,planned=mapsTarget(),target=planned?{...planned,lat:Number(planned.lat),lng:Number(planned.lng)}:null;await updateRadarMap({features,position,destination,target,history:statsData?.recentEvents||[],origins:signalOffers(),pickupEstimates:statsData?.pickupEstimates||[],merchantFlows:statsData?.merchantFlows||[],destinationCells:(statsData?.destinationCells||[]).filter(c=>c.block===blockFor()),restaurants:startPlan?.merchants||[],fit:false});$('networkBadge').textContent=shared?'NETWORK':'PERSONAL';$('networkBadge').classList.toggle('live',Boolean(shared));if($('currentCellLabel')){$('currentCellLabel').textContent=last?.market_cell||last?.dropoff_market_cell||'CELL LEARNING'}if($('homeMapStatus'))$('homeMapStatus').textContent=features.length?`${features.length} learned cells · tap a cell for offer flow, confidence, $/hr and merchants`:'Capture offers while online to train cells.';$('mapStatus').textContent=features.length?`${features.length} learned restaurant-flow cell${features.length===1?'':'s'} · HOT/WARM/COOL/DEAD is based on observed offer flow, payout quality, recency, and confidence.`:'Capture offers while online. Unknown Uber supply is inferred from the market response you observe: offers per online exposure-hour.';}catch(e){$('mapStatus').textContent=`Map unavailable: ${e.message}`}}
 function activeRows(){const start=Date.parse(shift()?.startedAt||statsData?.activeShift?.started_at);return signalOffers().filter(o=>['accepted','arrived','picked_up'].includes(o.state)&&Date.parse(o.captured_at)>= (Number.isFinite(start)?start:Date.now()-43200000));}
 function freshOffer(){return signalOffers().find(o=>o.state==='observed'&&Date.now()-Date.parse(o.captured_at)<=60000);}
 function renderActiveDelivery(){const drawer=$('orderDrawer');if(!drawer)return;let el=$('activeDeliveryStatus');if(!el){el=document.createElement('div');el.id='activeDeliveryStatus';el.style.cssText='font-size:12px;padding:8px 13px;color:#c8d4d1;overflow-wrap:anywhere';(drawer.querySelector('.order-detail')||drawer).prepend(el);}const rows=activeRows();const badge=$('activeOrderBadge');if(badge){badge.hidden=!rows.length;badge.style.pointerEvents='auto';badge.style.cursor='pointer';badge.setAttribute('role','button');badge.tabIndex=0;badge.onclick=async()=>{if(orderActionBusy)return;orderActionBusy=true;try{const selected=await chooseDelivery(activeRows());if(selected)await finishSelected(selected)}catch(e){alert(e.message)}finally{orderActionBusy=false}};badge.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();badge.click()}};badge.textContent=rows.length?'ON DELIVERY · '+money(rows.reduce((n,o)=>n+Number(o.payout||0),0))+' · '+rows.map(o=>o.merchant||'Order').join(' + '):'';}el.hidden=!rows.length;el.textContent=rows.map(o=>(o.merchant||'Unknown merchant')+' · '+money(o.payout)+' · '+(o.stack_count||1)+' delivery(s)').join(' / ');}
@@ -475,7 +495,8 @@ function renderTop(){
  $('topLine').textContent=trouble||(!lastFeedSync?'Connecting':!on?'Offline, '+(left?money(left)+' to go':'goal reached'):left?money(left)+' to go'+(minutes?', needs '+money(left*60/minutes)+'/hr':''):'Goal reached, '+money(earned-goal)+' over');
  $('goalLine').firstElementChild.style.width=Math.min(100,goal?100*earned/goal:0)+'%';
 }
-setInterval(()=>{renderTop();renderLive()},1000);
+setInterval(()=>{renderTop();renderLive();renderHud()},1000);
+watchText($('moveAction'));watchText($('orderSummary'));watchMoney($('todayEarned'));
 $('moneyTop').onclick=()=>setTab('money');
 $('adviceChip').onclick=()=>{play('tap');openAdvice($('adviceBody').hidden?30:0)};
 $('adviceBody').addEventListener('pointerdown',()=>openAdvice(30));

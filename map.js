@@ -57,6 +57,14 @@ export function initRadarMap(){
     map.addSource('radar-destination-cells',{type:'geojson',data:fc()});
     map.addLayer({id:'destination-cells',type:'circle',source:'radar-destination-cells',paint:{'circle-color':'#ffb341','circle-opacity':.35,'circle-radius':['interpolate',['linear'],['get','count'],1,9,10,23,30,36]}});
     map.on('click','destination-cells',e=>{const p=e.features?.[0]?.properties||{};new maplibregl.Popup({closeButton:false}).setLngLat(e.lngLat).setHTML('<b>Completion area</b><div>'+Number(p.count)+' recorded deliveries · '+escapeHtml(p.block)+'</div>'+ (p.merchants?'<div>'+escapeHtml(p.merchants)+'</div>':'')).addTo(map)});
+    // Today's ride and the order in hand. Older parts of the trail are fainter.
+    for(const name of ['day-trail','day-plan'])map.addSource(name,{type:'geojson',data:fc()});
+    const age=(a,b)=>['interpolate',['linear'],['get','age'],0,a,1,b],round={'line-cap':'round','line-join':'round'};
+    map.addLayer({id:'day-trail-gap',type:'line',source:'day-trail',filter:['==',['get','gap'],1],paint:{'line-color':'#7fb4ee','line-width':1,'line-opacity':.35,'line-dasharray':[2,4]}});
+    map.addLayer({id:'day-trail-glow',type:'line',source:'day-trail',filter:['==',['get','gap'],0],layout:round,paint:{'line-color':'#3987e5','line-width':11,'line-blur':8,'line-opacity':age(.12,.55)}});
+    map.addLayer({id:'day-trail-line',type:'line',source:'day-trail',filter:['==',['get','gap'],0],layout:round,paint:{'line-color':['interpolate',['linear'],['get','age'],0,'#2f6cb5',1,'#d6ecff'],'line-width':age(1.6,3),'line-opacity':age(.55,1)}});
+    map.addLayer({id:'day-plan-glow',type:'line',source:'day-plan',layout:round,paint:{'line-color':'#fbb315','line-width':10,'line-blur':8,'line-opacity':.35}});
+    map.addLayer({id:'day-plan-line',type:'line',source:'day-plan',layout:{'line-join':'round'},paint:{'line-color':'#ffd57a','line-width':2.2,'line-dasharray':[2.5,1.8]}});
     for(const name of ['radar-user','radar-destination','radar-target','radar-route'])map.addSource(name,{type:'geojson',data:fc()});
     map.addLayer({id:'radar-user-halo',type:'circle',source:'radar-user',paint:{'circle-radius':18,'circle-color':'#147cff','circle-opacity':.18}});
     map.addLayer({id:'radar-user-dot',type:'circle',source:'radar-user',paint:{'circle-radius':7,'circle-color':'#147cff','circle-stroke-color':'#fff','circle-stroke-width':2.5}});
@@ -111,4 +119,65 @@ export async function updateRadarMap({features=[],position=null,destination=null
 export async function centerRadarMap(position){
  await initRadarMap();
  if(validPoint(position))map.easeTo({center:[Number(position.lng),Number(position.lat)],zoom:Math.max(map.getZoom(),14.6),duration:500});
+}
+
+// Pins are page elements, so their motion runs on the phone's compositor and the map itself only redraws when data changes.
+const pins=new Map();let planKey='',planFrame=0,framed='';
+const clean=()=>globalThis.matchMedia?.('(prefers-reduced-motion:reduce)').matches;
+function pin(key,point,cls,html,about){
+ let p=pins.get(key);
+ if(!p){
+  const el=document.createElement('div');el.className='pin '+cls;el.innerHTML=html;
+  p={el,html,marker:new maplibregl.Marker({element:el,anchor:'center'}).setLngLat([point.lng,point.lat]).addTo(map)};
+  if(about){el.setAttribute('role','button');el.setAttribute('aria-label',about.join(', '));el.onclick=e=>{e.stopPropagation();new maplibregl.Popup({closeButton:false,offset:14}).setLngLat([point.lng,point.lat]).setHTML('<div class="radar-popup"><b>'+escapeHtml(about[0])+'</b>'+about.slice(1).map(x=>'<div>'+escapeHtml(x)+'</div>').join('')+'</div>').addTo(map)}}
+  pins.set(key,p);
+ }else{p.marker.setLngLat([point.lng,point.lat]);if(p.html!==html){p.html=html;p.el.innerHTML=html}}
+ return key;
+}
+// A curve, so it reads as "from here to there" and not as streets to follow.
+export function arc(a,b,n=28){
+ const dx=b[0]-a[0],dy=b[1]-a[1],c=[(a[0]+b[0])/2-dy*.18,(a[1]+b[1])/2+dx*.18];
+ return Array.from({length:n+1},(_,i)=>{const t=i/n,u=1-t;return [u*u*a[0]+2*u*t*c[0]+t*t*b[0],u*u*a[1]+2*u*t*c[1]+t*t*b[1]]});
+}
+export function trailFeatures(lines=[],pieces=24){
+ const all=lines.flat();if(all.length<2)return [];
+ const t0=all[0][2],span=Math.max(1,all.at(-1)[2]-t0),line=(coordinates,at,gap)=>({type:'Feature',properties:{gap,age:(at-t0)/span},geometry:{type:'LineString',coordinates:coordinates.map(p=>[p[0],p[1]])}}),size=Math.max(1,Math.ceil(all.length/pieces)),out=[];
+ lines.forEach((l,i)=>{if(i)out.push(line([lines[i-1].at(-1),l[0]],l[0][2],1));for(let k=0;k<l.length-1;k+=size){const part=l.slice(k,k+size+1);out.push(line(part,part.at(-1)[2],0))}});
+ return out;
+}
+// The newest reading extends the trail only when it is close to the last one in place and time.
+export function joinHere(lines,here,now=Date.now()){
+ const last=lines.at(-1)?.at(-1);if(!last)return lines;
+ const miles=Math.hypot((here[1]-last[1])*69,(here[0]-last[0])*57),near=miles<=.75&&now-last[2]<=600000,end=[...here,now];
+ return near?[...lines.slice(0,-1),[...lines.at(-1),end]]:[...lines,[end]];
+}
+// Labels sit to the right of a pin, and move to its left near the right edge.
+function flipLabels(){const w=map.getContainer().clientWidth;for(const p of pins.values()){const s=p.el.querySelector('span');if(s)p.el.classList.toggle('left',map.project(p.marker.getLngLat()).x+s.offsetWidth+22>w)}}
+export async function drawDay({lines=[],stops=[],orders=[],position=null}={}){
+ await initRadarMap();
+ const here=validPoint(position)?[Number(position.lng),Number(position.lat)]:null,live=new Set();
+ map.getSource('day-trail')?.setData(fc(trailFeatures(here?joinHere(lines,here):lines)));
+ if(here)live.add(pin('me',{lng:here[0],lat:here[1]},'pin-me','<i></i><b></b>'));
+ const time=t=>new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),cash=v=>'$'+Number(v).toFixed(2);
+ for(const s of stops)if(validPoint(s)){
+  const drop=s.kind==='dropoff';
+  live.add(pin(s.kind+s.id+s.at,s,drop?'pin-done':'pin-got',drop?'<b></b>'+(s.payout&&!s.stacked?'<span>'+cash(s.payout)+'</span>':''):'<b></b>',[(drop?'Dropped off ':'Picked up ')+time(s.at),s.merchant||'Order',...(s.payout?[cash(s.payout)+(s.stacked?' for the stack':'')]:[])]));
+ }
+ // The order in hand: you, then any pickup still to make, then the drop-off.
+ const route=here?[here]:[],points=[];
+ for(const o of orders){
+  for(const p of o.pickups||[])if(validPoint(p)){points.push([p.lng,p.lat]);live.add(pin('up'+o.id+p.name,p,'pin-pickup','<b></b><span>'+escapeHtml(p.name)+'</span>',[p.name,'Pickup, nearest saved location']))}
+ }
+ for(const o of orders)if(validPoint(o.drop)){points.push([Number(o.drop.lng),Number(o.drop.lat)]);live.add(pin('to'+o.id,{lat:Number(o.drop.lat),lng:Number(o.drop.lng)},'pin-drop','<i></i><b></b><span>'+escapeHtml(o.drop.label)+'</span>',['Drop-off',o.drop.label,'Nearest corner from the offer. Uber has the exact door.']))}
+ if(!map._labels){map._labels=true;map.on('move',flipLabels)}flipLabels();
+ for(const [k,p] of pins)if(!live.has(k)){p.marker.remove();pins.delete(k)}
+ route.push(...points);
+ const key=orders.map(o=>o.id+(o.pickups||[]).length+!!validPoint(o.drop)).join(),path=points.length&&route.length>1?route.slice(1).flatMap((b,i)=>arc(route[i],b)):[],source=map.getSource('day-plan');
+ const put=n=>source?.setData(path.length?fc([{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:path.slice(0,Math.max(2,n))}}]):fc());
+ const fresh=path.length&&key!==planKey;planKey=path.length?key:'';
+ cancelAnimationFrame(planFrame);
+ if(fresh&&!clean()){const t0=performance.now(),step=t=>{const f=Math.min(1,(t-t0)/900);put(Math.ceil(path.length*(1-(1-f)**3)));if(f<1)planFrame=requestAnimationFrame(step)};planFrame=requestAnimationFrame(step)}else put(path.length);
+ // Show the whole trip once per step, then leave the map where the rider puts it.
+ if(fresh&&framed!==key){framed=key;const b=new maplibregl.LngLatBounds();route.forEach(p=>b.extend(p));map.fitBounds(b,{padding:{top:80,bottom:210,left:60,right:70},maxZoom:15.5,duration:clean()?0:900})}
+ return fresh&&orders.some(o=>validPoint(o.drop));
 }

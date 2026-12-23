@@ -6,9 +6,6 @@
 body b,body strong,body time,body .stats b,.history-total strong{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 body h1,body h2,body h3{letter-spacing:-.01em;font-weight:600;color:#fff}body h2{font-size:17px}
 body .eyebrow,body .kicker{text-transform:none!important;letter-spacing:0!important;font-size:12px!important;font-weight:400!important;color:var(--muted)!important}
-body *,body *::before,body *::after{box-shadow:none!important;text-shadow:none!important;backdrop-filter:none!important}
-.floating-shift,.floating-shift::after,.scan-art,.nav-btn.active .nav-art{animation:none!important}.floating-shift::after{display:none!important}
-body button,body .opsLink,body input,body select,body textarea,body dialog,body .card,body .history-section,body .onboard,body .shift-recap{border-radius:3px!important}
 body .primary{background:#e8edf0!important;border-color:#e8edf0!important;color:#0c0f11!important;font-weight:650}
 body .ghost,body .opsLink{background:var(--surface-2)!important;border:1px solid var(--hair-strong)!important;color:var(--text)!important;font-weight:500}
 :focus-visible{outline:2px solid #fff!important;outline-offset:1px}
@@ -41,13 +38,11 @@ body #scanOpen{padding:0 20px;min-height:0;border:0!important;border-left:1px so
 .live-map-view.active .finish-order{border:0!important;border-top:1px solid var(--hair)!important;border-radius:0!important;background:var(--surface)!important;font-size:13.5px;min-height:46px;color:var(--text)!important}
 .live-map-view.active .live-bottom-stack .floating-shift,.live-map-view.active .live-bottom-stack .floating-shift.live{grid-column:2;justify-self:stretch!important;width:auto!important;max-width:none!important;height:60px!important;min-height:60px!important;padding:0 8px!important;border:0!important;border-left:1px solid var(--hair-strong)!important;border-top:1px solid var(--hair-strong)!important;border-radius:0!important;background:var(--surface)!important;color:var(--text)!important;font-size:14px!important;font-weight:500;text-transform:none!important;letter-spacing:0!important}
 body:not(.shift-active) .live-map-view.active .live-bottom-stack .floating-shift{grid-column:1/-1;background:#e8edf0!important;color:#0c0f11!important;font-size:18px!important;font-weight:650;border:0!important}
-.floating-shift .shift-pulse,.floating-shift .shift-action-icon{display:none!important}
 body #receipt{left:12px;right:12px;padding:13px 14px;border:1px solid var(--hair-strong);border-left:3px solid #fff;border-radius:3px;background:var(--surface-2);color:#fff;bottom:calc(136px + env(safe-area-inset-bottom))}
 body:has(.order-drawer.active-delivery) #receipt{top:calc(env(safe-area-inset-top) + 72px)!important;bottom:auto!important}
 /* Navigation */
 body .bottom-nav{left:0!important;right:0!important;bottom:0!important;height:calc(58px + env(safe-area-inset-bottom))!important;padding:0 0 env(safe-area-inset-bottom)!important;border:0!important;border-top:1px solid var(--hair-strong)!important;border-radius:0!important;background:var(--surface)!important}
 body .nav-btn{border-radius:0!important;border:0;border-top:2px solid transparent!important;color:var(--muted)!important;font-size:12.5px!important;font-weight:500!important}body .nav-btn.active{background:none!important;border-top-color:#fff!important;color:#fff!important}
-body .nav-art{display:none!important}
 /* Other screens: panels divided by lines, as in the terminal */
 body main{padding:0 0 96px}body .page-title,body .history-hero{padding:14px 14px 12px!important;margin:0!important;border:0!important;background:none!important}body .page-title h2,body .history-hero h2{font-size:20px!important}
 body .card,body .history-section{margin:0!important;padding:14px!important;border:0!important;border-top:1px solid var(--hair)!important;border-radius:0!important;background:none!important}
@@ -60,15 +55,13 @@ body .speed-buttons .selected{border-color:#fff!important;color:#fff!important}
 body .capture-help,body #reader,body .onboard,body .shift-recap,body dialog{background:var(--surface)!important;border-color:var(--hair-strong)!important}
 .switch{display:flex;align-items:center;gap:12px;min-height:46px;font-size:15px}.switch input{width:24px;height:24px;accent-color:#e8edf0}.sound-samples{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 body .opsLinks{padding:0 14px}
-.live-map-view.active .live-bottom-stack .floating-shift :is(.shift-pulse,.shift-action-icon){display:none!important}
 .live-map-view.active .live-bottom-stack .floating-shift .shift-label{display:inline!important;font-size:inherit!important;color:inherit}
 #liveModel .run{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;margin-top:9px}#liveModel .run i{display:block;height:2px;background:var(--hair)}#liveModel .run i b{display:block;height:100%;background:var(--muted)}#liveModel .run small{margin:0;font:11.5px var(--mono)}
-html body :is(.primary,.ghost,.opsLink,.field input,.setup input,.setup textarea,.speed-grid label,.speed-buttons button,.badge,textarea,select,.capture-help,.card,.history-payout-edit){border-radius:3px!important}
 html body .history-payout-edit{border-color:var(--hair-strong)!important;font-weight:500!important;font-size:14px!important;min-height:44px}
 html body :is(.history-main b,.capture-offer-main b,.merchant-row b,#orderSummary,#lastMerchant){font-family:inherit!important;letter-spacing:0}
 html body .badge{background:none!important;border:1px solid var(--hair-strong)!important;color:var(--text)!important;letter-spacing:0;font-size:12px}
 html body .stats span{font-weight:400!important}html body .advantage-main{display:flex;gap:10px;align-items:baseline}html body .history-hero h2{white-space:nowrap}
-html body .hint,html body .field small{font-size:12.5px!important}body .live-bottom-stack *{box-shadow:none!important;filter:none!important}
+html body .hint,html body .field small{font-size:12.5px!important}
 /* One row per order being carried */
 #stopList{grid-column:1/-1;background:var(--surface);border-top:1px solid var(--hair-strong)}#stopList[hidden]{display:none}
 .stop{display:grid;grid-template-columns:26px minmax(0,1fr) 132px;align-items:stretch;min-height:62px;border-top:1px solid var(--hair)}.stop:first-child{border-top:0}.stop>b{align-self:center;padding-left:12px;font-weight:500;color:var(--muted)}

@@ -72,3 +72,9 @@ Motion is part of hierarchy, not decoration.
 - Haptics are progressive enhancement only. navigator.vibrate is invoked where supported; iOS Safari/PWA may ignore the Web Vibration API, so visual feedback must remain complete without it.
 - Background intelligence refreshes must never overwrite a visible recommendation with a transient scanning message. Only an explicit rider scan exposes SCANNING.
 - Rider-facing staging copy names the exact WAIT AT merchant when one exists. Internal inventory/debug vocabulary must not appear in the map UI.
+
+
+## Blue glass skin and the readout
+- fx.css holds the YA Creative skin: blue glass, blue primary buttons, red end control, green online LED, SF for words and money, monospace for the readout and model numbers.
+- The map runs edge to edge. Nothing drawn on it repeats where the rider has already been.
+- The readout is the lowest layer. It hides whenever a panel is open, and no text may sit over a control.

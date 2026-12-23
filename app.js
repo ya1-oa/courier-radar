@@ -292,7 +292,7 @@ async function refreshCore(force){
   refreshStats(force||changed);refreshExtras(false);refreshMatrix(force||changed);refreshNetwork(changed);
  }
 }
-// Today's ride, finished stops and the order in hand. Finished stops stay until the work day ends.
+// Finished stops and the order in hand. Finished stops stay until the work day ends.
 const corner=o=>String(o?.dropoff_text||'').replace(/^.*\)\s*/,'').split(',')[0].trim();
 const pinned=o=>o.dropoff_lat!=null&&o.dropoff_lng!=null&&corner(o).includes('&');
 async function renderDay(){
@@ -300,7 +300,7 @@ async function renderDay(){
   const d=statsData?.dayMap,offer=freshOffer(),rows=offer?[offer,...activeRows()]:activeRows(),stacked=carried();
   const orders=rows.map(o=>{const got=o.state==='picked_up',have=stacked.filter(r=>r.o.id===o.id&&r.picked).map(r=>r.name);
    return {id:o.id,pickups:got?[]:(d?.pickups?.[o.id]||[]).filter(p=>!have.includes(p.name)),drop:pinned(o)?{lat:o.dropoff_lat,lng:o.dropoff_lng,label:corner(o)}:null}});
-  if(await drawDay({lines:d?.lines||[],stops:d?.stops||[],orders,position})){play('lock');log('Drop-off on the map: '+corner(rows.find(pinned)))}
+  if(await drawDay({stops:d?.stops||[],orders,position})){play('lock');log('Drop-off on the map: '+corner(rows.find(pinned)))}
  }catch(e){console.warn('Day map',e.message)}
 }
 function renderHud(){

@@ -1,4 +1,4 @@
-// What the map keeps for the day: where the rider has been, and where each order was picked up and dropped off.
+// What the map keeps for the day: where each order was picked up and dropped off, and the miles ridden.
 // Every point is a saved GPS reading. Nothing is filled in between readings that are far apart.
 import {milesBetween} from './lib-dispatch.js';
 const M=60000,ok=p=>p&&p.lat!=null&&p.lng!=null&&Number.isFinite(+p.lat)&&Number.isFinite(+p.lng)&&Math.abs(+p.lat)<=90&&Math.abs(+p.lng)<=180&&(+p.lat!==0||+p.lng!==0);
@@ -43,6 +43,7 @@ export function pickupFor(name,offer,merchants){
 }
 export function dayMap({offers,events,presence,merchants,since,now=Date.now()}){
  const active=offers.filter(o=>['accepted','arrived','picked_up'].includes(o.state)||(o.state==='observed'&&now-Date.parse(o.captured_at)<90000));
- return {...trail([...presence,...events],since),stops:stops(offers,events,since),
+ const {miles,points}=trail([...presence,...events],since);
+ return {miles,points,stops:stops(offers,events,since),
   pickups:Object.fromEntries(active.map(o=>[o.id,[...new Set(o.merchants?.length?o.merchants:[o.merchant])].map(n=>pickupFor(n,o,merchants)).filter(Boolean)]))};
 }

@@ -21,3 +21,14 @@ test('no outlook without a position or during a delivery',()=>{
  assert.equal(outlook(i,data,{...r,pos:null}),null);
  const busy={...i,offers:[...i.offers,{id:'x',state:'accepted',payout:8,eta_minutes:20,captured_at:new Date(NOW-M).toISOString(),lat:i.fix.lat,lng:i.fix.lng}]};assert.equal(outlook(busy,data,r),null);
 });
+
+test('pay is learned from every readable offer, but how often they come only from idle time',async()=>{
+ const {pricedOffers,exposureData:exposure,estimator,calibration}=await import('../lib-matrix.js');
+ const iso=m=>new Date(NOW-m*60000).toISOString(),o=(id,m,payout,x={})=>({id,captured_at:iso(m),payout,eta_minutes:20,lat:34,lng:-118.4,state:'passed',...x});
+ const list=[o('a',50,8),o('b',49,8),o('c',5000,20),o('d',40,9,{offer_kind:'addon'}),o('e',30,0)];
+ assert.deepEqual(pricedOffers(list).map(x=>x.id),['c','a']);
+ const pings=Array.from({length:61},(_,i)=>({captured_at:iso(60-i),lat:34,lng:-118.4,event:'heartbeat'}));
+ const d=exposure({now:NOW,offers:list,events:[],pings,shifts:[{started_at:iso(60),ended_at:null}],scans:[]});
+ const m=estimator({data:d,learning:calibration([]),now:NOW,block:'LUNCH'})({lat:34,lng:-118.4});
+ assert.equal(m.count,2);assert.equal(m.avg,14);
+});

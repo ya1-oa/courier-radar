@@ -27,12 +27,22 @@ const sampler=(spans,arrivals)=>(point,after=0,block=null)=>{
  const rows=arrivals.filter(o=>at(o)>after&&(!point||dist(o,point)<.5)&&inside(o,segments));
  return {minutes,count:rows.length,rows};
 };
+// Pay and trip length come from every readable offer, whenever it arrived. An offer that came mid-delivery or before a
+// shift still shows what orders pay. Only how often offers come needs idle time. On the recorded history
+// this was clearly better while data was scarce and slightly better for pay after that. The same card seen twice counts once.
+export function pricedOffers(offers){
+ const kept=[];
+ for(const o of offers.filter(o=>valid(o)&&o.offer_kind!=='addon'&&Number.isFinite(at(o))).sort((a,b)=>at(a)-at(b))){
+  if(!kept.some(x=>at(o)-at(x)<15*M&&+x.payout===+o.payout&&+x.eta_minutes===+o.eta_minutes))kept.push(o);
+ }
+ return kept;
+}
 // Offers that arrived while idle, over all idle time. An offer counts in the wait it ended, so a long quiet wait and the
 // offer that broke it are always counted together.
 export function exposureData(input){
  const idle=idleTime(input),{spans}=idle;
  const arrivals=input.offers.filter(o=>valid(o)&&o.offer_kind!=='addon'&&inside(o,spans));
- return {sample:sampler(spans,arrivals),spans,arrivals,idle};
+ return {sample:sampler(spans,arrivals),spans,arrivals,idle,priced:pricedOffers(input.offers)};
 }
 export function evaluateWindow(log,data,now){
  const a=Date.parse(log.created_at),b=a+5*M,origin={lat:log.origin_lat,lng:log.origin_lng};
@@ -53,7 +63,7 @@ export function evaluateWindow(log,data,now){
 // old prior of one offer in one hour, thin local counts predicted worse than the overall rate did.
 export const PRIOR_HOURS=[16,8,8],PRIOR_OFFERS=10;
 export function estimator({data,learning,now,block}){
- const all=data.sample(null),overall=(all.count+1)/(all.minutes+60),same=data.sample(null,0,block);
+ const all=data.sample(null),priced=data.priced||all.rows,overall=(all.count+1)/(all.minutes+60),same=data.sample(null,0,block);
  return point=>{
   const local=data.sample(point),recent=data.sample(point,now-45*M);
   const models=[local,recent,same].map(({minutes,count},i)=>{
@@ -63,7 +73,8 @@ export function estimator({data,learning,now,block}){
   });
   const lambda=models.reduce((v,m)=>v+m.weight*m.perHour,0);
   // A few local offers say little about pay or trip length, so they lean on all offers with the weight of ten.
-  const lean=f=>local.count?(sum(local.rows,f)+PRIOR_OFFERS*sum(all.rows,f)/all.count)/(local.count+PRIOR_OFFERS):null;
+  const paid=data.priced?priced.filter(o=>dist(o,point)<.5):local.rows;
+  const lean=f=>local.count?(sum(paid,f)+PRIOR_OFFERS*sum(priced,f)/priced.length)/(paid.length+PRIOR_OFFERS):null;
   const avg=lean(o=>+o.payout),eta=lean(o=>+o.eta_minutes);
   return {minutes:local.minutes,count:local.count,lambda,wait:60/lambda,avg,eta,
    p5:sum(models,m=>m.weight*m.p5),rate:avg?60*avg/(60/lambda+eta):null,models};
@@ -131,8 +142,8 @@ export function matrix(input,data=exposureData(input)){
 
 // What the next hour is worth at the rider's position and at each recorded spot within three miles, travel included.
 function options(input,data,{evidence:e,pos,travel},ahead=0){
- const now=input.now+ahead*M,pooled=data.sample(null),H=Math.min(60,e.remainingMinutes-ahead);
- const pay=pooled.count?sum(pooled.rows,o=>+o.payout)/pooled.count:null,eta=pooled.count?sum(pooled.rows,o=>+o.eta_minutes)/pooled.count:null;
+ const now=input.now+ahead*M,pooled=data.sample(null),priced=data.priced?.length?data.priced:pooled.rows,H=Math.min(60,e.remainingMinutes-ahead);
+ const pay=pooled.count?sum(priced,o=>+o.payout)/priced.length:null,eta=pooled.count?sum(priced,o=>+o.eta_minutes)/priced.length:null;
  const estimate=estimator({data,learning:e.learning,now,block:dispatchBlock(now)});
  const value=(p,d)=>{const m=estimate(p),trip=d?travel(d):0;return {...m,trip,distance:d,worth:pooled.count?60*(m.avg??pay)/(m.wait+(m.eta??eta))*Math.max(0,H-trip)/60:null}};
  const spots=[];

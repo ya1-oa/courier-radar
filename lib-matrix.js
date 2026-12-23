@@ -3,6 +3,7 @@ import {milesBetween,dispatchZone,remainingBatteryMiles,dispatchBlock} from './l
 import {finished,working,periods,idleClock,finalTime,workday,shiftClock} from './lib-shift.js';
 import {forecastEarnings} from './lib-forecast.js';
 import {nextStop} from './lib-rotate.js';
+import {curve as hourCurve,realPay} from './lib-uber.js';
 const M=60000,at=o=>Date.parse(o?.captured_at),sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
 const dist=(a,b)=>milesBetween(a?.lat,a?.lng,b?.lat,b?.lng);
 const names=['Local','Last 45 min','Same time block'];
@@ -26,7 +27,8 @@ const sampler=(spans,arrivals)=>(point,after=0,block=null)=>{
  const segments=spans.filter(s=>s.r>after&&(!block||block===s.block)&&(!point||s.located&&dist(s.a,point)<.5&&dist(s.b,point)<.5));
  const minutes=sum(segments,s=>s.r-Math.max(s.l,after))/M;
  const rows=arrivals.filter(o=>at(o)>after&&(!point||dist(o,point)<.5)&&inside(o,segments));
- return {minutes,count:rows.length,rows};
+ const due=sum(segments,s=>s.usual?s.usual*(s.r-Math.max(s.l,after))/(s.r-s.l):0);
+ return {minutes,count:rows.length,rows,usual:due};
 };
 // Pay and trip length come from every readable offer, whenever it arrived. An offer that came mid-delivery or before a
 // shift still shows what orders pay. Only how often offers come needs idle time. On the recorded history
@@ -38,12 +40,16 @@ export function pricedOffers(offers){
  }
  return kept;
 }
+function usual(rate,l,r){let n=0;for(let a=l;a<r;){const b=Math.min(r,(Math.floor(a/3600000)+1)*3600000);n+=rate(a)*(b-a)/3600000;a=b}return n}
 // Offers that arrived while idle, over all idle time. An offer counts in the wait it ended, so a long quiet wait and the
 // offer that broke it are always counted together.
 export function exposureData(input){
  const idle=idleTime(input),{spans}=idle;
  const arrivals=input.offers.filter(o=>valid(o)&&o.offer_kind!=='addon'&&inside(o,spans));
- return {sample:sampler(spans,arrivals),spans,arrivals,idle,priced:pricedOffers(input.offers)};
+ const rate=hourCurve(input.uber),history=rate?input.uber:null;
+ // With the rider's Uber history, each wait also carries how many offers that time of day normally brings.
+ if(rate)for(const s of spans)s.usual=usual(rate,s.l,s.r);
+ return {sample:sampler(spans,arrivals),spans,arrivals,idle,priced:pricedOffers(input.offers),rate,history};
 }
 export function evaluateWindow(log,data,now){
  const a=Date.parse(log.created_at),b=a+5*M,origin={lat:log.origin_lat,lng:log.origin_lng};
@@ -62,12 +68,20 @@ export function evaluateWindow(log,data,now){
 // terminal calls the same function at each cell centre, so the map never shows a second formula.
 // Hours of overall experience each member starts from. Chosen by prospective error on the recorded history: with the
 // old prior of one offer in one hour, thin local counts predicted worse than the overall rate did.
-export const PRIOR_HOURS=[16,8,8],PRIOR_OFFERS=10;
+export const PRIOR_HOURS=[16,8,8],PRIOR_OFFERS=10,PRIOR_USUAL=[60,30,60],PRIOR_SCALE=10;
 export function estimator({data,learning,now,block}){
  const all=data.sample(null),priced=data.priced||all.rows,overall=(all.count+1)/(all.minutes+60),same=data.sample(null,0,block);
+ // Radar sees offers, the history counts accepted orders, so the two are put on one scale first.
+ const scale=data.rate?(all.count+PRIOR_SCALE)/((all.usual||0)+PRIOR_SCALE):1;
+ const now5=data.rate?scale*data.rate(now)/12:null;
  return point=>{
   const local=data.sample(point),recent=data.sample(point,now-45*M);
-  const models=[local,recent,same].map(({minutes,count},i)=>{
+  const models=[local,recent,same].map(({minutes,count,usual},i)=>{
+   if(now5!=null){
+    // Same idea, measured against the usual count for those hours: the clock sets the level, this evidence moves it up or down.
+    const k=PRIOR_USUAL[i],seen=(count/scale+k),due=usual+k;
+    return {name:names[i],minutes,count,perHour:12*now5*seen/due,p5:1-(due/(due+now5))**seen,weight:learning.weights[i],brier:learning.scores[i]};
+   }
    // Gamma prior centred on the overall rate, Gamma-Poisson posterior predictive survival.
    const shape=count+PRIOR_HOURS[i]*60*overall,beta=minutes+PRIOR_HOURS[i]*60;
    return {name:names[i],minutes,count,perHour:60*shape/beta,p5:1-(beta/(beta+5))**shape,weight:learning.weights[i],brier:learning.scores[i]};
@@ -76,9 +90,9 @@ export function estimator({data,learning,now,block}){
   // A few local offers say little about pay or trip length, so they lean on all offers with the weight of ten.
   const paid=data.priced?priced.filter(o=>dist(o,point)<.5):local.rows;
   const lean=f=>local.count?(sum(paid,f)+PRIOR_OFFERS*sum(priced,f)/priced.length)/(paid.length+PRIOR_OFFERS):null;
-  const avg=lean(o=>+o.payout),eta=lean(o=>+o.eta_minutes);
-  return {minutes:local.minutes,count:local.count,lambda,wait:60/lambda,avg,eta,
-   p5:sum(models,m=>m.weight*m.p5),rate:avg?60*avg/(60/lambda+eta):null,models};
+  const avg=lean(o=>+o.payout),eta=lean(o=>+o.eta_minutes),worth=avg==null?null:realPay(avg,eta,data.history);
+  return {minutes:local.minutes,count:local.count,lambda,wait:60/lambda,avg,eta,worth,
+   p5:sum(models,m=>m.weight*m.p5),rate:avg?60*worth/(60/lambda+eta):null,models};
  };
 }
 export function matrix(input,data=exposureData(input)){
@@ -146,7 +160,7 @@ function options(input,data,{evidence:e,pos,travel},ahead=0){
  const now=input.now+ahead*M,pooled=data.sample(null),priced=data.priced?.length?data.priced:pooled.rows,H=Math.min(60,e.remainingMinutes-ahead);
  const pay=pooled.count?sum(priced,o=>+o.payout)/priced.length:null,eta=pooled.count?sum(priced,o=>+o.eta_minutes)/priced.length:null;
  const estimate=estimator({data,learning:e.learning,now,block:dispatchBlock(now)});
- const value=(p,d)=>{const m=estimate(p),trip=d?travel(d):0;return {...m,trip,distance:d,worth:pooled.count?60*(m.avg??pay)/(m.wait+(m.eta??eta))*Math.max(0,H-trip)/60:null}};
+ const value=(p,d)=>{const m=estimate(p),trip=d?travel(d):0;return {...m,trip,distance:d,worth:pooled.count?60*(m.worth??realPay(pay,eta,data.history))/(m.wait+(m.eta??eta))*Math.max(0,H-trip)/60:null}};
  const spots=[];
  if(pooled.count)for(const o of [...data.arrivals].reverse()){
   const d=dist(pos,o);
@@ -165,7 +179,7 @@ export function outlook(input,data,result){
  if(!pos||e.idleMinutes==null||e.current==null||e.remainingMinutes<=0||input.offers.some(o=>working(o)&&at(o)>=Date.parse(input.shifts.find(s=>!s.ended_at)?.started_at)))return null;
  const p=m=>Math.round(m*1e5)/1e5,steps=[];let moveIn=null;
  for(let k=0;k<=30&&k<e.remainingMinutes;k+=5){
-  const more=k?{...data,spans:[...data.spans,{l:input.now,r:input.now+k*M,a:pos,b:pos,located:true,block:dispatchBlock(input.now)}]}:data;
+  const more=k?{...data,spans:[...data.spans,{l:input.now,r:input.now+k*M,a:pos,b:pos,located:true,block:dispatchBlock(input.now),usual:data.rate?usual(data.rate,input.now,input.now+k*M):0}]}:data;
   const view=k?{...more,sample:sampler(more.spans,data.arrivals)}:data,{here,spots}=options(input,view,result,k),best=spots[0];
   steps.push({k,p5:p(here.p5),models:here.models.map(m=>p(m.p5)),perHour:p(here.lambda),stay:here.worth==null?null:money(here.worth),
    go:best?{lat:best.lat,lng:best.lng,zone:best.zone,worth:money(best.worth),trip:best.trip,strong:strong(best)}:null});

@@ -8,17 +8,20 @@ export async function loadInputs(driver,now=Date.now(),fix){
  const filter='driver_id=eq.'+driver, since=new Date(now-90*86400000).toISOString();
  const read=(table,fields,limit)=>newest(table+'?'+filter+'&captured_at=gte.'+since+'&order=captured_at.desc,id.desc&select='+fields,limit);
  const history=(context,n,extra='')=>select('recommendation_logs?'+filter+'&context=eq.'+context+extra+'&order=created_at.desc&limit='+n);
- const [shifts,offers,events,pings,settings,latest,trained,heatmaps,decisions]=await Promise.all([
+ const [shifts,offers,events,pings,settings,latest,trained,heatmaps,decisions,profile]=await Promise.all([
+
   select('shifts?'+filter+'&started_at=gte.'+since+'&order=started_at.desc&limit=100'),
   read('offers','id,state,merchant,payout,miles,eta_minutes,final_payout,captured_at,lat,lng,offer_kind,dropoff_text,dropoff_lat,dropoff_lng',1000),
   read('offer_events','offer_id,event,captured_at,lat,lng',3000),
   read('presence','captured_at,lat,lng,event,vehicle',5000),
   select('driver_settings?'+filter+'&limit=1'),
   history('minute_model',90),history('minute_model',250,'&outcome_evaluated_at=not.is.null'),
-  history('heatmap_observation',100,'&created_at=gte.'+since),history('offer_evaluation',40)]);
+  history('heatmap_observation',100,'&created_at=gte.'+since),history('offer_evaluation',40),
+  // Without an imported Uber history the model works as it did before.
+  select('uber_profile?'+filter+'&select=summary&limit=1').catch(()=>[])]);
  const logs=[...new Map([...latest,...trained].map(l=>[l.id,l])).values()];
  const vehicle=shifts[0]?.vehicle||settings[0]?.vehicle;
- return {driver,now,fix,shifts,offers,events,pings:pings.filter(p=>!['offline','shift_end'].includes(p.event)&&(!vehicle||!p.vehicle||p.vehicle===vehicle)),settings:settings[0],logs,heatmaps:heatmaps.slice(0,3),scans:heatmaps,decisions};
+ return {driver,now,fix,shifts,offers,events,pings:pings.filter(p=>!['offline','shift_end'].includes(p.event)&&(!vehicle||!p.vehicle||p.vehicle===vehicle)),settings:settings[0],logs,heatmaps:heatmaps.slice(0,3),scans:heatmaps,decisions,uber:profile?.[0]?.summary||null};
 }
 
 export function outcomeHistory(input){

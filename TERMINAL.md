@@ -14,6 +14,15 @@
 
 The terminal uses `api/network.js` because the Vercel Hobby plan allows 12 functions and all 12 are taken. `/api/stats` is read once every 10 minutes for the dispatch model, review multipliers and skip comparison.
 
+## Uber history
+
+The rider asks Uber for their data and loads the zip in Stats. `lib-uber.js` reads it on the phone and sends only deliveries, online time and extra pay. The same zip can be loaded again; rows are updated, not doubled.
+
+- `uber_profile.summary` holds the offers per open hour for each hour of the day and what the Prop 22 guarantee came to per active hour. The minute model reads only this.
+- The model starts from the usual count for the hour, scaled to how Radar's own days have gone, and local evidence moves it. Without a history it uses the overall rate as before.
+- Uber's trip and pay files share no id, so pay is matched by time and distance. Single orders can be swapped with a neighbour; totals are exact.
+- The top-up shown for today is an estimate. Uber settles it over two weeks.
+
 ## Rules
 
 - Blue is observed, orange is inferred, teal is external. Red/blue around grey is signed error.

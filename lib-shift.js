@@ -1,3 +1,4 @@
+import {topUp} from './lib-uber.js';
 const la=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23',minute:'2-digit'});
 function parts(at){
  const p=Object.fromEntries(la.formatToParts(new Date(at)).map(x=>[x.type,+x.value]));
@@ -51,4 +52,14 @@ export function unionMinutes(windows){
   end=Math.max(end,w.b);
  }
  return t/60000;
+}
+
+// About what the Prop 22 guarantee adds for today: time with at least one order, against the base pay of those orders.
+// Uber settles it over two weeks, so this is an estimate until it is paid.
+export function topUpFor(offers,events,summary,now){
+ const day=workday(now),done=offers.filter(o=>finished(o)&&Number(o.payout)>0&&workday(finalTime(o,events))===day);if(!summary||!done.length)return null;
+ const times=done.flatMap(o=>periods(events.filter(e=>e.offer_id===o.id),now).slice(0,1)).sort((a,b)=>a.a-b.a);let minutes=0,end=0;
+ for(const t of times){minutes+=Math.max(0,t.b-Math.max(t.a,end))/60000;end=Math.max(end,t.b)}
+ const n=f=>done.reduce((s,o)=>s+(Number(f(o))||0),0),x=topUp({payout:n(o=>o.final_payout??o.payout),miles:n(o=>o.miles),minutes},summary);
+ return x==null?null:Math.round(x*100)/100;
 }

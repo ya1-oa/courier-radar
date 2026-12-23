@@ -27,7 +27,9 @@ export default async function handler(req,res){
     if(req.method==='GET'&&req.query?.resource==='intelligence')return res.status(200).json(await evaluate(driverId));
     if(req.query?.resource==='wait'){
       if(req.method!=='POST')return res.status(405).json({error:'POST only'});
-      const gps=readGPS(await bodyOf(req)),now=Date.now(),answer=waitSpot(await loadInputs(driverId,now,gps.lat==null?undefined:gps));
+      const gps=readGPS(await bodyOf(req)),now=Date.now(),near=gps.lat==null?null:'restaurant_merchants?active=eq.true&lat=gte.'+(gps.lat-.05)+'&lat=lte.'+(gps.lat+.05)+'&lng=gte.'+(gps.lng-.06)+'&lng=lte.'+(gps.lng+.06)+'&select=name,lat,lng,amenity&order=id&limit=1000';
+      const [input,merchants]=await Promise.all([loadInputs(driverId,now,gps.lat==null?undefined:gps),near?select(near).catch(()=>[]):[]]);
+      const answer=waitSpot({...input,merchants});
       // Kept so the answer can be checked against what happened next. A failed save must not hide the answer.
       await insert('recommendation_logs',{driver_id:driverId,context:'wait_request',action:answer.action,reason:answer.reason,origin_lat:gps.lat??null,origin_lng:gps.lng??null,target_lat:answer.target?.lat??null,target_lng:answer.target?.lng??null,evidence:{target:answer.target}}).catch(()=>{});
       return res.status(200).json(answer);

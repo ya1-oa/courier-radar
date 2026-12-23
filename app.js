@@ -74,7 +74,7 @@ function recommendation(){
  if(work.busy)return {...hold,advice:'ON DELIVERY'};
  if(!liveMatrix||Date.now()-matrixAt>90000||liveMatrix.action==='OFFLINE')
   return {...hold,advice:matrixError?'MODEL OFFLINE':'UPDATING',reason:matrixError||'Checking your current shift.'};
- if(spotFresh()){const t=spot.target;return {...hold,advice:t?'GO':spot.action==='STAY'?'STAY HERE':'WAIT',reason:spot.reason,target:t?{...t,miles:t.distance.toFixed(1)}:null}}
+ if(spotFresh()){const t=spot.target;return {...hold,advice:t?spot.action==='TRY'?'EXPLORE':'GO':spot.action==='STAY'?'STAY HERE':'WAIT',reason:spot.reason,target:t?{...t,miles:t.distance.toFixed(1)}:null}}
  const next=['WAIT','REVIEW_POSITION','SCAN_HEATMAP','REPOSITION'].includes(liveMatrix.action)?suggestion(liveMatrix.outlook):null,{action,evidence}=liveMatrix;let {reason}=liveMatrix;
  if(next&&!next.target&&action!=='REPOSITION')return {...hold,advice:next.advice,reason:next.reason};
  const t=next?.target?{...next.target,distance:geoMiles(position?.lat??next.target.lat,position?.lng??next.target.lng,next.target.lat,next.target.lng)}:evidence?.target;if(next?.target)reason=next.reason;

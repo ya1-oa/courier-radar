@@ -2,6 +2,7 @@ import {idleTime} from './lib-exposure.js';
 import {milesBetween,dispatchZone,remainingBatteryMiles,dispatchBlock} from './lib-dispatch.js';
 import {finished,working,periods,idleClock,finalTime,workday,shiftClock} from './lib-shift.js';
 import {forecastEarnings} from './lib-forecast.js';
+import {nextStop} from './lib-rotate.js';
 const M=60000,at=o=>Date.parse(o?.captured_at),sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
 const dist=(a,b)=>milesBetween(a?.lat,a?.lng,b?.lat,b?.lng);
 const names=['Local','Last 45 min','Same time block'];
@@ -181,6 +182,9 @@ export function waitSpot(input,data=exposureData(input)){
  if(!pos)return answer('GPS_STALE','Radar needs a fresh location. Allow location access and try again.');
  if(e.idleMinutes===0&&input.offers.some(o=>['accepted','arrived','picked_up'].includes(o.state)))return answer('ON_DELIVERY','Finish your current order first.');
  if(e.remainingMinutes<=0)return answer('STOP_TIME','Your planned stop time has passed.');
+ // A quiet spot, or one with almost no restaurants, sends the rider to the next cluster instead of saying stay.
+ const next=nextStop({pos,pings:input.pings,merchants:input.merchants,idleMinutes:e.idleMinutes,data,now:input.now,travel,remaining:e.remainingMinutes,range:e.range});
+ if(next)return answer(next.action,next.reason,next.target);
  const {here,spots}=options(input,data,{evidence:e,pos,travel});
  if(here.worth==null)return answer('NO_DATA','No offers recorded on shift in the last 90 days, so no spot is better than another yet.');
  const best=spots[0];

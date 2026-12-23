@@ -23,7 +23,9 @@ export function stackMerchants(lines,start,count){
 }
 
 export function parseOfferText(rawText = '') {
-  const text = String(rawText || '').replace(/\r/g, '');
+  const printed = String(rawText || '').replace(/\r/g, '');
+  // Long offers print "1 hr 15 min". Read as minutes only, that once looked like 15. "1 hour ago" is not a duration.
+  const text = printed.replace(/\b(\d{1,2})\s*(?:hrs?|hours?)\b(?!\s*ago)(?:\s*(\d{1,2})\s*(?:mins?|minutes?)\b)?/gi, (_, h, m) => (h * 60 + Number(m || 0)) + ' min');
   const lines = text.replace(/([^\n]+&[^\n]*)\n(?=(?!Accept\b|Decline\b|Match\b)[A-Za-z0-9.' -]+(?:,|$))/gm,'$1 ').split('\n').map(s => s.trim()).filter(Boolean);
   const metric=/\b\d+\s*(?:min|mins|minutes?)\b.*\b\d+(?:\.\d+)?\s*(?:mi|miles?)\b/i;
   const summary=lines.find(line=>metric.test(line)&&/\btotal\b/i.test(line))||lines.find(line=>metric.test(line));
@@ -43,7 +45,7 @@ export function parseOfferText(rawText = '') {
   const itemMatch = text.match(/\b(\d+)\s+items?\b/i);
   const itemCount = itemMatch ? Number(itemMatch[1]) : null;
   const isAddOn = !!incremental||/add a delivery|add-on|additional delivery/i.test(text);
-  const stackMatch = text.match(/\b(\d+)\s+(?:deliveries|orders|stops)\b/i) || text.match(/\bdelivery\s*\(\s*(\d+)\s*\)/i);
+  const stackMatch = text.match(/\b(\d+)\s+(?:deliveries|orders|stops)\b/i) || text.match(/\bdeliver(?:y)?\s*\(\s*(\d+)\s*\)/i);
   const stackCount = stackMatch ? Math.max(1, Number(stackMatch[1])) : 1;
   const offerKind = isAddOn ? 'addon' : stackCount > 1 ? 'stack' : 'single';
   const isAddressLike = line => /\b\d{2,6}\s+[A-Za-z0-9.' -]+\b(?:st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|way|ln|lane|ct|court|pl|place|pkwy|parkway|hwy|highway)\b/i.test(line)
@@ -53,7 +55,7 @@ export function parseOfferText(rawText = '') {
   const summaryIndex = lines.indexOf(summary);
   let merchantIndex = -1;
   if (summaryIndex >= 0) {
-    for (let i = summaryIndex + 1; i < Math.min(lines.length, summaryIndex + 7); i++) {
+    for (let i = summaryIndex + 1; i < Math.min(lines.length, summaryIndex + 10); i++) {
       if (lines[i].length>=3&&/[a-z]{2}/i.test(lines[i])&&(!/^[a-z ]{1,4}$/.test(lines[i])||/^[A-Z]/.test(lines[i]))&&plausibleMerchant(lines[i])&&!/guaranteed|exclusi|incl\. tip|drop off|^\W+$|^[a-z]{1,2}$/i.test(lines[i])) { merchantIndex = i; break; }
     }
   }
@@ -73,7 +75,7 @@ export function parseOfferText(rawText = '') {
   if (miles != null) confidence += 0.28;
   if (etaMinutes != null) confidence += 0.18;
   if (merchant) confidence += 0.16;
-  return { payout, miles, etaMinutes, merchant, destinationText, isShop, itemCount, isAddOn, stackCount, merchants: stackMerchants(lines, summaryIndex, stackCount), offerKind, confidence: Number(Math.min(confidence, 1).toFixed(2)), rawText: text };
+  return { payout, miles, etaMinutes, merchant, destinationText, isShop, itemCount, isAddOn, stackCount, merchants: stackMerchants(lines, summaryIndex, stackCount), offerKind, confidence: Number(Math.min(confidence, 1).toFixed(2)), rawText: printed };
 }
 
 export function effectiveOfferRate({ payout, miles, etaMinutes, isShop, itemCount, mode = 'normal' }) {

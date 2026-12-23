@@ -23,3 +23,8 @@ test('one offer with two orders shows two rows, and the store is server only',()
  const app=readFileSync(new URL('../app.js',import.meta.url),'utf8'),sql=readFileSync(new URL('../supabase/migrations/20261222234500_stack_stops.sql',import.meta.url),'utf8');
  assert.match(app,/Array\.from\(\{length:n\}/);assert.match(app,/data-stop=/);assert.match(sql,/revoke execute on function public\.radar_stop/);
 });
+test('an offer over an hour counts the hour, and a two-order shop is a stack',()=>{
+ const p=parseOfferText('Shop & Deliver (2)\nExclusive\n$29.08\n1 hr 15 min • 4.1 mi\nIncludes expected tip\nX\nK\nstr\nal\n• 15 items (21 units)\nBig Shop (Los Angeles)\n1 dropoff\nOak Blvd & Elm Ave, Los Angeles\nAccept');
+ assert.equal(p.etaMinutes,75);assert.equal(p.miles,4.1);assert.equal(p.stackCount,2);assert.equal(p.merchant,'Big Shop (Los Angeles)');assert.match(p.rawText,/1 hr 15 min/);
+ assert.equal(parseOfferText('Delivery\n$9.00\n1 hr • 5.0 mi\nCafe\nAccept').etaMinutes,60);assert.equal(parseOfferText('Delivery\n$9.00\n20 min • 1.0 mi\nCafe\nAccept').etaMinutes,20);
+});

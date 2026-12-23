@@ -34,7 +34,10 @@ export function unlockSound(){const wake=()=>{if(soundOn()&&context()?.state!=='
 export function play(name){
  if(!soundOn()||!TONES[name]||document.hidden)return false;
  const c=ctx;if(!c||c.state!=='running')return false;
- for(const [hz,start,length,wave='sine'] of TONES[name]){
+ // Pixel style plays the same notes on a game console's square wave.
+ const retro=globalThis.document?.documentElement?.classList?.contains('pixel');
+ for(const [hz,start,length,tone='sine'] of TONES[name]){
+  const wave=retro?'square':tone;
   const o=c.createOscillator(),g=c.createGain(),t=c.currentTime+.01+start,peak=name==='tap'?.05:wave==='square'?.07:.22;
   o.type=wave;o.frequency.value=hz;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+.008);g.gain.exponentialRampToValueAtTime(.0008,t+length);
   o.connect(g).connect(name==='tap'?c.destination:output(c));o.start(t);o.stop(t+length+.02);

@@ -74,7 +74,7 @@ Motion is part of hierarchy, not decoration.
 - Rider-facing staging copy names the exact WAIT AT merchant when one exists. Internal inventory/debug vocabulary must not appear in the map UI.
 
 
-## Blue glass skin and the readout
-- fx.css holds the YA Creative skin: blue glass, blue primary buttons, red end control, green online LED, SF for words and money, monospace for the readout and model numbers.
-- The map runs edge to edge. Nothing drawn on it repeats where the rider has already been.
-- The readout is the lowest layer. It hides whenever a panel is open, and no text may sit over a control.
+## Current direction (overrides anything above that disagrees)
+- Clean and flat: theme.css. No glass, blur, gradients, gloss or light sweeps anywhere. The rider has ruled them out.
+- pixel.css is an optional retro style (Settings, Style), off by default, also flat: solid colours, stepped corners, pixel lettering and icons.
+- Nothing drawn on the map repeats where the rider has already been. The readout hides whenever a panel is open, and no text may sit over a control.

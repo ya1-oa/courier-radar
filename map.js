@@ -59,8 +59,7 @@ export function initRadarMap(){
     map.on('click','destination-cells',e=>{const p=e.features?.[0]?.properties||{};new maplibregl.Popup({closeButton:false}).setLngLat(e.lngLat).setHTML('<b>Completion area</b><div>'+Number(p.count)+' recorded deliveries · '+escapeHtml(p.block)+'</div>'+ (p.merchants?'<div>'+escapeHtml(p.merchants)+'</div>':'')).addTo(map)});
     // The order in hand.
     const round={'line-cap':'round','line-join':'round'};map.addSource('day-plan',{type:'geojson',data:fc()});
-    map.addLayer({id:'day-plan-glow',type:'line',source:'day-plan',layout:round,paint:{'line-color':'#fbb315','line-width':10,'line-blur':8,'line-opacity':.35}});
-    map.addLayer({id:'day-plan-line',type:'line',source:'day-plan',layout:{'line-join':'round'},paint:{'line-color':'#ffd57a','line-width':2.2,'line-dasharray':[2.5,1.8]}});
+    map.addLayer({id:'day-plan-line',type:'line',source:'day-plan',layout:{'line-join':'round'},paint:{'line-color':'#fbb315','line-width':2,'line-dasharray':[2.5,1.8]}});
     for(const name of ['radar-user','radar-destination','radar-target','radar-route'])map.addSource(name,{type:'geojson',data:fc()});
     map.addLayer({id:'radar-user-halo',type:'circle',source:'radar-user',paint:{'circle-radius':18,'circle-color':'#147cff','circle-opacity':.18}});
     map.addLayer({id:'radar-user-dot',type:'circle',source:'radar-user',paint:{'circle-radius':7,'circle-color':'#147cff','circle-stroke-color':'#fff','circle-stroke-width':2.5}});
@@ -160,6 +159,6 @@ export async function drawDay({stops=[],orders=[],position=null}={}){
  cancelAnimationFrame(planFrame);
  if(fresh&&!clean()){const t0=performance.now(),step=t=>{const f=Math.min(1,(t-t0)/900);put(Math.ceil(path.length*(1-(1-f)**3)));if(f<1)planFrame=requestAnimationFrame(step)};planFrame=requestAnimationFrame(step)}else put(path.length);
  // Show the whole trip once per step, then leave the map where the rider puts it.
- if(fresh&&framed!==key){framed=key;const b=new maplibregl.LngLatBounds();route.forEach(p=>b.extend(p));map.fitBounds(b,{padding:{top:190,bottom:300,left:60,right:70},maxZoom:15.5,duration:clean()?0:900})}
+ if(fresh&&framed!==key){framed=key;const b=new maplibregl.LngLatBounds();route.forEach(p=>b.extend(p));map.fitBounds(b,{padding:{top:90,bottom:230,left:60,right:70},maxZoom:15.5,duration:clean()?0:900})}
  return fresh&&orders.some(o=>validPoint(o.drop));
 }

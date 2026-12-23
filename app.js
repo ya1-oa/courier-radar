@@ -4,7 +4,7 @@ import {liveHtml,suggestion,at} from './live.js';
 import {play,unlockSound,soundOn,setSound} from './sound.js';
 const safeText=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 import { initRadarMap, updateRadarMap, centerRadarMap, drawDay } from './map.js';
-import {watchText,watchMoney,log,hud,sheen} from './fx.js';
+import {watchText,watchMoney,log,hud} from './fx.js';
 import { decideDispatchOffer,decideDispatchWait,dispatchZone,remainingBatteryMiles } from './lib-dispatch.js';
 
 const $=id=>document.getElementById(id),TOKEN_KEY='radar_token',PROFILE_KEY='radar_profile',SHIFT_KEY='radar_shift',ONBOARD_KEY='radar_onboard_v1',GOALS_KEY='radar_goals_v1';
@@ -186,7 +186,7 @@ function recordAdvice(context){
 }
 let toastTimer;
 function notice(msg,sound){
- if(sound)play(sound);log(msg);sheen();
+ if(sound)play(sound);log(msg);
  const el=$('receipt');el.hidden=false;el.textContent=msg;clearTimeout(toastTimer);
  toastTimer=setTimeout(()=>el.hidden=true,4500);
 }
@@ -278,7 +278,7 @@ async function refreshCore(force){
   if(!first&&update&&previous.some(x=>x.id===update.id&&x.state!==update.state))
    notice(lifecycleLabel(update)+', '+money(update.final_payout??update.payout),orderActionBusy?null:{accepted:'accept',picked_up:'pickup',delivered:'finish'}[update.state]);
   const arrived=!first&&offers.find(o=>o.state==='observed'&&Date.now()-Date.parse(o.captured_at)<60000&&!previous.some(x=>x.id===o.id));
-  if(arrived){announceOffer(arrived.id);sheen();log('Offer in: '+money(arrived.payout)+' '+(arrived.merchant||''))}
+  if(arrived){announceOffer(arrived.id);log('Offer in: '+money(arrived.payout)+' '+(arrived.merchant||''))}
   if(f.summary){
    const summary=f.summary;
    statsData={...statsData,...summary,recentEvents:statsData?.recentEvents&&statsAt&&!changed?statsData.recentEvents:summary.recentEvents};
@@ -500,6 +500,7 @@ watchText($('moveAction'));watchText($('orderSummary'));watchMoney($('todayEarne
 $('moneyTop').onclick=()=>setTab('money');
 $('adviceChip').onclick=()=>{play('tap');openAdvice($('adviceBody').hidden?30:0)};
 $('adviceBody').addEventListener('pointerdown',()=>openAdvice(30));
+{const root=document.documentElement;$('pixelToggle').checked=root.classList.contains('pixel');$('pixelToggle').onchange=e=>{root.classList.toggle('pixel',e.target.checked);try{localStorage.setItem('radar_retro',e.target.checked?'1':'0')}catch{}play('accept')}}
 unlockSound();$('soundToggle').checked=soundOn();$('soundToggle').onchange=e=>{setSound(e.target.checked);play('accept')};
 document.querySelectorAll('[data-sound]').forEach(b=>b.onclick=()=>play(b.dataset.sound));
 

@@ -32,7 +32,3 @@ export function hud(head,sub){
  const box=document.getElementById('hud');if(!box)return;const [b,s]=box.children;
  if(b.textContent!==head)b.textContent=head;if(s.textContent!==sub)s.textContent=sub;
 }
-// One band of light across the top bar and the main button when something happened.
-export function sheen(){
- if(still())return;for(const el of document.querySelectorAll('.app-header,.quick-next')){el.classList.remove('sheen');void el.offsetWidth;el.classList.add('sheen');setTimeout(()=>el.classList.remove('sheen'),1100)}
-}

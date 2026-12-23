@@ -1,90 +1,15 @@
-/* YA Creative blue glass, from DESIGN_SYSTEM.md: electric blue light behind dark glass, panels that float over a full-bleed map,
-   glowing icon art, blue to start, red to end, a green LED for online. The readout and numbers keep the terminal voice.
-   Loads last. Motion is transform and opacity only. */
-:root{--ink:#050d18;--ink-2:#081425;--surface:rgba(9,24,46,.74);--surface-solid:#0a182b;--surface-2:rgba(38,92,170,.2);--hair:rgba(120,178,255,.17);--hair-strong:rgba(120,178,255,.32);
- --text:#eaf4ff;--muted:#93abc8;--signal:#5ab4ff;--signal-2:#6bdcff;--sky:#6bdcff;--good:#48ff80;--danger:#ff5f8c;--r12:12px;--r16:16px;--r22:22px;
- --bar:54px;--navh:66px;--navb:max(8px,calc(env(safe-area-inset-bottom) - 12px));--top:calc(env(safe-area-inset-top) + var(--bar) + 8px);--low:calc(var(--navb) + var(--navh) + 8px);
- --glass:linear-gradient(180deg,rgba(116,180,255,.2) 0,rgba(38,84,150,.13) 34%,rgba(6,18,38,.2) 35%,rgba(10,30,62,.3) 100%),rgba(7,19,38,.7);
- --lit:inset 0 1px 0 rgba(198,228,255,.5),inset 0 0 22px rgba(62,136,255,.16),0 10px 30px rgba(0,6,20,.5);
- --blue:radial-gradient(120% 90% at 50% -28%,rgba(158,220,255,.95),rgba(80,160,255,.3) 52%,transparent 66%),linear-gradient(180deg,#2478ff 0,#1a52ea 48%,#1531c4 52%,#1a44dc 100%);
- --blueglow:inset 0 1px 0 rgba(222,242,255,.85),inset 0 -8px 18px rgba(86,196,255,.32),inset 0 0 0 1px rgba(116,196,255,.4),0 0 26px rgba(40,104,255,.5)}
-html,body{background:radial-gradient(90% 50% at 50% 0,#0c2446,transparent),var(--ink)!important}
-body b,body strong,body time,body .stats b,.history-total strong{letter-spacing:-.02em}
-#moneyTop b,body .stats b,.history-total strong,#orderSummary{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue",sans-serif!important}
-/* Glass */
-body .app-header,body .bottom-nav,.live-map-view.active #idleCommand,.live-map-view.active .order-drawer,.live-map-view.active .radar-stage:has(.order-drawer.active-delivery) .order-drawer.active-delivery,.live-map-view.active #stopList,.live-map-view.active .finish-order,body #receipt{
- background:var(--glass)!important;border:1px solid var(--hair-strong)!important;border-radius:20px!important;box-shadow:var(--lit)!important;-webkit-backdrop-filter:blur(18px) saturate(1.7)!important;backdrop-filter:blur(18px) saturate(1.7)!important}
-/* The map runs edge to edge under everything */
-.live-map-view.active{inset:0!important}
-.live-map-view.active .live-top-stack{top:var(--top)!important;left:10px!important;right:10px!important}
-.live-map-view.active .live-bottom-stack{left:10px!important;right:10px!important;bottom:var(--low)!important;gap:8px!important;grid-template-columns:minmax(0,1fr) 92px!important}
-.live-map-view.active .radar-stage::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;background:linear-gradient(180deg,rgba(5,13,24,.82) 0,transparent 21%,transparent 58%,rgba(5,13,24,.86) 100%)}
-.maplibregl-ctrl-bottom-right{bottom:calc(var(--low) + 62px)!important}
-/* Top bar */
-body .app-header{top:env(safe-area-inset-top);margin:0 10px;height:var(--bar);overflow:hidden}
-#moneyTop{padding:0 14px;gap:10px}#moneyTop b{font-size:23px;font-weight:760;background:linear-gradient(180deg,#fff 30%,#9fd0ff);-webkit-background-clip:text;background-clip:text;color:transparent;transition:filter .4s}#moneyTop b.up{filter:drop-shadow(0 0 9px #59b7ff) brightness(1.25)}
-#onlineMark{width:11px;height:11px;border:0;border-radius:50%;background:#8290a4}body.online #onlineMark{background:var(--good);box-shadow:0 0 11px var(--good)}body.trouble #onlineMark{background:#ffbd59;box-shadow:0 0 11px #ffbd59}
-body #scanOpen{color:#cfe8ff!important;background:rgba(48,122,255,.16)!important;border-left:1px solid var(--hair-strong)!important}
-#goalLine{background:rgba(120,178,255,.14)}body #goalLine i,body.online #goalLine i{background:linear-gradient(90deg,#1f5dff,#6bdcff);box-shadow:0 0 9px #3f9bff}
-/* Advice */
-#adviceChip{min-height:46px;padding:0 14px;border-left:0}#adviceChip b{font-weight:600;color:#a9c6e8}#adviceChip span{color:#8fd8ff}#idleCommand.go #adviceChip{background:rgba(48,122,255,.24);border-radius:20px!important}
-.live-map-view.active #idleCommand{overflow:hidden}
-#adviceBody{padding:0 14px;border-top:1px solid var(--hair);max-height:calc(100dvh - var(--top) - var(--low) - 46px - 56px - 26px);background:none}
-/* The action stays in view at the foot of the panel, whatever is above it */
-.advice-actions{position:sticky;bottom:0;margin:8px -14px 0;padding:8px 14px 12px;background:linear-gradient(180deg,transparent,#0a1d38 14px)}
-.worth i b{border-radius:4px;background:rgba(120,178,255,.3)}.worth.best i b{background:linear-gradient(90deg,#1f5dff,#6bdcff)}#liveModel .run i,#liveModel .run i b{border-radius:2px}#liveModel .run i b{background:#5ab4ff}#liveModel svg line{stroke:rgba(120,178,255,.17)}#liveModel svg line[stroke-dasharray]{stroke:#93abc8}#liveModel text{fill:#93abc8}
-/* Blue buttons: lit from above, one band of light crossing now and then */
-html body .live-map-view.active :is(.quick-next,#waitSpot,#idleCTA),html body:not(.shift-active) .live-map-view.active .live-bottom-stack .floating-shift,html body .primary,.stop button{position:relative;overflow:hidden;background:var(--blue)!important;color:#fff!important;border:0!important;border-radius:18px!important;box-shadow:var(--blueglow)!important;font-weight:700!important;text-shadow:0 1px 3px rgba(4,18,80,.65)}
-.live-map-view.active :is(.quick-next,#waitSpot){min-height:58px;font-size:17px!important}
-.live-map-view.active :is(.quick-next,#waitSpot)::after,body .live-map-view.active .live-bottom-stack .floating-shift::after,.app-header::after{content:"";display:block!important;position:absolute;top:-30%;bottom:-30%;left:0;width:26%;pointer-events:none;opacity:1;transform:translateX(-190%) skewX(-22deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.42),transparent)}
-@keyframes sweep{0%{transform:translateX(-190%) skewX(-22deg)}26%,100%{transform:translateX(520%) skewX(-22deg)}}@keyframes sweepOnce{from{transform:translateX(-190%) skewX(-22deg)}to{transform:translateX(520%) skewX(-22deg)}}
-.live-map-view.active :is(.quick-next,#waitSpot)::after,body:not(.shift-active) .live-map-view.active .live-bottom-stack .floating-shift::after{animation:sweep 4.6s cubic-bezier(.4,0,.2,1) infinite!important}body.shift-active .floating-shift::after{animation:none!important}
-.app-header.sheen::after,.live-map-view.active .quick-next.sheen::after{animation:sweepOnce 1s cubic-bezier(.4,0,.2,1)!important}
-/* End shift: red glass */
-body.shift-active .live-map-view.active .live-bottom-stack .floating-shift.live{height:58px!important;min-height:58px!important;animation:none!important;border:0!important;border-radius:18px!important;color:#fff!important;font-weight:650;background:radial-gradient(120% 90% at 50% -28%,rgba(255,190,214,.8),rgba(255,110,160,.22) 52%,transparent 66%),linear-gradient(180deg,#e02a63 0,#b3134a 48%,#8d0a38 52%,#a81045 100%)!important;box-shadow:inset 0 1px 0 rgba(255,224,236,.75),inset 0 0 0 1px rgba(255,130,170,.36),0 0 18px rgba(255,37,103,.3)!important}
-body:not(.shift-active) .live-map-view.active .live-bottom-stack .floating-shift{height:60px!important;grid-column:1/-1}
-html body .live-map-view.active .live-bottom-stack .floating-shift :is(.shift-pulse,.shift-action-icon){display:none!important}html body .live-map-view.active .floating-shift .shift-label{white-space:nowrap}
-html body :is(.quick-next,#waitSpot,.floating-shift,.stop button,.primary,.ghost,.home-locate,.nav-btn):active{transform:scale(.95)!important;filter:brightness(1.18)}
-body :is(.quick-next,#waitSpot,.floating-shift,.stop button,.primary,.ghost,.home-locate,.nav-btn){transition:transform .18s var(--spring,cubic-bezier(.16,1.35,.3,1)),filter .18s}
-.live-map-view.active .home-locate{top:calc(var(--top) + 58px)!important;right:10px!important;width:48px!important;height:48px!important;border-radius:50%!important;border:1px solid rgba(116,176,255,.5)!important;color:#fff;background:radial-gradient(circle at 50% 12%,rgba(150,206,255,.5),transparent 46%),radial-gradient(circle,#123060,#050f22 74%)!important;box-shadow:inset 0 0 14px rgba(70,146,255,.35),0 0 16px rgba(40,100,255,.35)!important}
-/* Order card and stops */
-.live-map-view.active .order-drawer>summary{min-height:50px!important;padding:7px 14px!important}.live-map-view.active .order-drawer .order-detail{background:none;padding:0 14px 14px!important}.live-map-view.active .order-drawer>summary #orderSummary{font-size:16px!important;font-weight:680}
-.live-map-view.active #stopList{overflow:hidden}.stop{border-color:var(--hair)}.stop button{margin:6px 6px 6px 0;border-radius:14px!important;min-height:46px!important}.live-map-view.active .finish-order{color:#cfe8ff!important;border-radius:16px!important}
-html body .cancel-order-btn{border-radius:14px!important;border-color:rgba(255,95,140,.45)!important}
-body .ghost,body .opsLink{border-radius:14px!important;background:rgba(48,112,220,.16)!important;border:1px solid var(--hair-strong)!important;color:#dcecff!important}
-body #receipt{left:10px;right:10px;border-left:3px solid #5ab4ff!important;bottom:calc(var(--low) + 74px)}body:has(.order-drawer.active-delivery) #receipt{top:var(--top)!important}
-/* Tabs: glowing art */
-body .bottom-nav{left:10px!important;right:10px!important;bottom:var(--navb)!important;height:var(--navh)!important;padding:5px!important;border-radius:26px!important;gap:4px}
-body .nav-btn{height:100%!important;border:0!important;border-radius:21px!important;padding:3px 0 0;color:#86a0bf!important;font-size:11.5px!important;font-weight:620!important}
-body .nav-art{width:34px!important;height:28px!important;margin:0 auto 1px}body .nav-btn.active{color:#7cc4ff!important;background:radial-gradient(circle at 50% 30%,rgba(43,120,255,.42),transparent 68%)!important;text-shadow:0 0 11px rgba(70,150,255,.9)}
-body .nav-btn.active .nav-art{filter:drop-shadow(0 0 8px rgba(66,144,255,1))!important;animation:navPop .42s cubic-bezier(.16,1.35,.3,1)}
-body .nav-btn.active:before{display:block!important;opacity:1!important;bottom:1px;width:24px;height:3px;background:#5ab4ff;box-shadow:0 0 9px #3f9bff}
-/* Other screens: glass cards on the same grid */
-html body{padding-bottom:calc(var(--low) + 6px)!important}body main{padding:10px 10px 10px!important}body .page-title,body .history-hero{padding:10px 6px 12px!important}
-html body :is(.card,.history-section){margin:0 0 10px!important;padding:14px!important;border:1px solid var(--hair)!important;border-radius:22px!important;background:linear-gradient(180deg,rgba(74,138,230,.15) 0,rgba(16,42,82,.24) 70px,rgba(9,24,46,.55))!important;box-shadow:inset 0 1px 0 rgba(190,222,255,.26)!important}
-body .stats{gap:7px!important;border:0}body .stats>div,body .stats>div+div{border:1px solid var(--hair)!important;border-radius:14px!important;background:rgba(52,116,220,.13)!important}body .stats b{font-weight:720}
-body :is(.field input,.setup input,.setup textarea,.speed-grid label,textarea,select){border-radius:12px!important;background:rgba(3,11,24,.72)!important;border:1px solid var(--hair-strong)!important}body .speed-buttons button{border-radius:12px!important}body .speed-buttons .selected{border-color:#5ab4ff!important;background:rgba(48,122,255,.32)!important}
-html body .badge{border-radius:999px!important}body :is(.onboard,.shift-recap,dialog,#reader){border-radius:24px!important;background:#0a1a31!important}
-.switch input{accent-color:#2f7dff}
-/* Motion that answers a tap */
-@keyframes openDown{from{opacity:0;transform:translateY(-10px)}}@keyframes openUp{from{opacity:0;transform:translateY(12px)}}
-#adviceBody:not([hidden]){animation:openDown .28s var(--ease)}.order-drawer[open] .order-detail,#receipt:not([hidden]),#stopList:not([hidden]){animation:openUp .3s var(--ease)}
-html body .view.active{animation:screenSwipeIn .42s var(--ease) both!important}
-/* Readout. It gives way whenever a panel needs the room. */
-#hud{grid-column:1/-1;padding:0 6px 2px;pointer-events:none!important;font:12px/1.45 var(--mono);color:#a9c6e8;display:grid;min-width:0;text-shadow:0 0 4px #030a15,0 1px 2px #030a15,0 0 10px #030a15}
-html body .live-map-view.active:has(#adviceBody:not([hidden])) :is(#orderDrawer:not(.active-delivery),.home-locate){display:none!important}
-.live-map-view.active:has(#adviceBody:not([hidden])) #hud,.live-map-view.active:has(.order-drawer[open]) #hud{display:none}
-#hud>*,#hud li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#hud b{font-weight:600;font-size:13px;color:#fff}#hud b:not(:empty)::before{content:"> ";color:#6bdcff}#hud b:not(:empty)::after{content:"";display:inline-block;width:7px;height:12px;margin-left:5px;vertical-align:-1px;background:#6bdcff;box-shadow:0 0 8px #3f9bff;animation:caret 1.1s steps(1) infinite}
-@keyframes caret{50%{opacity:0}}#hud ol{list-style:none;margin:0;padding:0;min-width:0}#hud li{opacity:.62}#hud li.new{opacity:1;animation:typed .5s steps(24)}#hud time{font:inherit;color:#6bdcff}@keyframes typed{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+/* The readout over the map, the map pins, and two rules that keep text off the buttons. Flat, like the rest of the app. Loads last. */
+/* An open panel owns the screen: nothing else may sit on it, and it stops above the main button. */
+#adviceBody{max-height:calc(100dvh - var(--bar) - var(--navh) - 42px - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important}
+.advice-actions{position:sticky;bottom:-10px;margin:8px -10px -10px;padding:8px 10px 10px;background:var(--surface)}
+html body .live-map-view.active:has(#adviceBody:not([hidden])) :is(#orderDrawer:not(.active-delivery),.home-locate,#hud),.live-map-view.active:has(.order-drawer[open]) #hud{display:none!important}
+/* Readout */
+#hud{grid-column:1/-1;padding:0 12px 8px;pointer-events:none!important;font:12px/1.45 var(--mono);color:#a9b6c0;display:grid;min-width:0;text-shadow:0 0 4px #05090c,0 1px 2px #05090c,0 0 9px #05090c!important}
+#hud *{text-shadow:inherit!important}#hud>*,#hud li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#hud b{font-weight:600;font-size:13px;color:#fff}#hud ol{list-style:none;margin:0;padding:0;min-width:0}#hud li{opacity:.6}#hud li.new{opacity:1}#hud time{font:inherit;color:#fff}
 body.has-actionable-offer #hud :is(span,li:not(.new)){display:none}
-/* Pins */
-.pin{width:0;height:0;display:grid;place-items:center;cursor:pointer}.pin>*{position:absolute}.pin>b{width:14px;height:14px;box-sizing:border-box}.pin::before{content:"";position:absolute;width:34px;height:34px}
-.pin>span{left:14px;top:-10px;padding:1px 8px;white-space:nowrap;font:650 12px/18px -apple-system,BlinkMacSystemFont,sans-serif;color:#fff;border-radius:10px;background:rgba(7,22,46,.86);border:1px solid var(--hair-strong)}.pin.left>span{left:auto;right:14px}
-.pin-me{z-index:3;pointer-events:none}.pin-me::before{display:none}.pin-me>i{width:150px;height:150px;border-radius:50%;background:conic-gradient(rgba(57,135,229,0) 0 250deg,rgba(90,180,255,.6) 359deg,transparent 360deg);-webkit-mask:radial-gradient(#000,transparent 70%);mask:radial-gradient(#000,transparent 70%);animation:turn 4s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}.pin-me>b{border-radius:50%;border:1.5px solid rgba(140,206,255,.7);width:30px;height:30px;box-shadow:0 0 14px rgba(60,140,255,.7)}
-.pin-drop{z-index:2}.pin-drop>b{width:18px;height:18px;border-radius:50%;background:radial-gradient(circle at 35% 28%,#fff,#ffc04a 42%,#c26a00);box-shadow:0 0 14px #ffb341;border:1.5px solid #fff}.pin-drop>span{color:#ffdd96;border-color:rgba(255,190,90,.5)}
-.pin-drop>i{width:46px;height:46px;border:1.5px solid #ffb341;border-radius:50%;animation:lockOn 2.4s ease-out infinite}@keyframes lockOn{from{transform:scale(1.5);opacity:0}35%{opacity:.9}to{transform:scale(.35);opacity:0}}
-.pin-pickup{z-index:2}.pin-pickup>b{width:16px;height:16px;border-radius:50%;background:radial-gradient(circle at 35% 28%,#fff,#6bdcff 45%,#176cff);border:1.5px solid #fff;box-shadow:0 0 12px #3f9bff}
-.pin-done>b{border-radius:50%;background:radial-gradient(circle at 35% 28%,#fff,#48ff80 45%,#0a9a3c);border:1.5px solid #dffff0;box-shadow:0 0 9px rgba(72,255,128,.7)}.pin-done>span{color:#d5ffe2}
-.maplibregl-popup-content{border-radius:16px!important;background:rgba(9,26,52,.95)!important;border-color:var(--hair-strong)!important}
 @media(max-height:740px){#hud li:not(.new){display:none}}
-@media(prefers-reduced-motion:reduce){.pin>i,#hud b::after,.quick-next::after,#waitSpot::after,.floating-shift::after,.app-header::after{animation:none!important}.pin-drop>i{opacity:.8}}
+/* Pins */
+.pin{width:0;height:0;display:grid;place-items:center;cursor:pointer}.pin>*{position:absolute}.pin>i,.pin-me{display:none}.pin>b{width:12px;height:12px;box-sizing:border-box;border-radius:50%;border:2px solid #fff}.pin::before{content:"";position:absolute;width:34px;height:34px}
+.pin>span{left:12px;top:-10px;padding:1px 6px;white-space:nowrap;font:600 12px/18px -apple-system,BlinkMacSystemFont,sans-serif;color:#fff;border-radius:3px;background:#101417}.pin.left>span{left:auto;right:12px}
+.pin-drop{z-index:2}.pin-drop>b{width:16px;height:16px;background:#fbb315}.pin-pickup{z-index:2}.pin-pickup>b{background:#0c0f11}.pin-done>b{background:#0aac23}
+/* Style switch in Settings */

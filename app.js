@@ -497,6 +497,18 @@ async function importUber(){
  }catch(e){say('Not loaded: '+e.message)}finally{b.disabled=false}
 }
 $('uberImport').onclick=importUber;
+async function loadBusy(){
+ const say=t=>$('busyStatus').textContent=t,b=$('busyLoad'),ask=run=>api('/api/heat?resource=busyness',{method:'POST',body:JSON.stringify({run})});
+ b.disabled=true;say('Checking');
+ try{
+  let r=await ask(false);
+  if(!r.total)return say('No restaurants are saved yet.');
+  if(!r.ready)return say('Add BESTTIME_API_KEY_PRIVATE in Vercel and redeploy, then try again.');
+  while(r.waiting&&!r.stopped){say('Loading '+(r.done+r.failed+1)+' of '+r.total);r=await ask(true)}
+  say(r.done+' of '+r.total+' restaurants loaded.'+(r.failed?' BestTime has nothing for '+r.failed+'.':'')+(r.stopped?' Stopped: '+r.stopped:''));if(!r.stopped)play('finish');
+ }catch(e){say('Not loaded: '+e.message)}finally{b.disabled=false}
+}
+$('busyLoad').onclick=loadBusy;
 function setTab(name){play('tap');const current=document.querySelector('.view.active'),next=document.querySelector(`.view[data-view="${name}"]`);if(current===next)return;const order=['live','history','money','plan'],dir=order.indexOf(name)>=order.indexOf(current?.dataset.view)?1:-1;document.documentElement.style.setProperty('--swipe-dir',dir);document.querySelectorAll('.nav-btn').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));current?.classList.add('view-leaving');next?.classList.add('view-entering');requestAnimationFrame(()=>{current?.classList.remove('active','view-leaving');next?.classList.add('active');next?.classList.remove('view-entering')});if(name==='live')setTimeout(()=>renderMap(),260);window.scrollTo({top:0,behavior:'instant'});}
 document.querySelectorAll('.nav-btn').forEach(btn=>btn.onclick=()=>{haptic(12);setTab(btn.dataset.tab)});
 // The top bar: money today, what is left, the pace that needs, and one mark for online. Trouble replaces the second line.

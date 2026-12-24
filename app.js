@@ -520,7 +520,7 @@ $('busyLoad').onclick=loadBusy;
 async function loadStreets(tries=0){
  if(!token()||localStorage.getItem('radar_streets')==='1')return;
  if(document.hidden)return setTimeout(()=>loadStreets(tries),30000);
- try{const r=await api('/api/heat?resource=streets',{method:'POST',body:'{}'});if(r.ready&&!r.left){localStorage.setItem('radar_streets','1');log('Streets saved');return}if(r.ready)setTimeout(()=>loadStreets(r.wait?tries+1:0),r.wait?60000:4000)}
+ try{const r=await api('/api/heat?resource=streets',{method:'POST',body:'{}'});if(r.ready&&!r.left){localStorage.setItem('radar_streets','1');log('Streets saved');return}if(r.ready)setTimeout(()=>loadStreets(r.wait?tries+1:0),r.wait?60000:1500)}
  catch{if(tries<5)setTimeout(()=>loadStreets(tries+1),60000)}
 }
 setTimeout(loadStreets,15000);

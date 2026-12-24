@@ -44,7 +44,7 @@ export function share(logs,id){
  let n=0,lead=0,until=0,net=0,math=0;
  for(const l of [...logs].sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at))){
   const e=l.evidence?.net,t=Date.parse(l.created_at);
-  if(!e||e.id!==id||!l.outcome_evaluated_at||l.outcome_qualified_offer==null||t<until)continue;
+  if(!e||e.id!==id||!l.outcome_evaluated_at||l.outcome_qualified_offer==null||e.mathP5==null||t<until)continue;
   const y=l.outcome_qualified_offer?1:0,ll=p=>Math.log(Math.max(1e-6,y?p:1-p));
   lead+=ll(e.netP5)-ll(e.mathP5);net+=(e.netP5-y)**2;math+=(e.mathP5-y)**2;n++;until=t+5*M;
  }

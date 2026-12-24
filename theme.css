@@ -102,3 +102,5 @@ html body .history-payout-edit{display:grid!important;justify-items:end;border:0
 html body .stats>div{padding:8px 9px!important}html body .field{margin-top:11px}html body .speed-grid label{padding:7px 8px}
 @media(max-height:740px){#liveModel svg{max-height:104px}#liveModel .big b{font-size:21px}#liveModel .worths{margin-top:6px;padding-top:6px}#liveModel .run{margin-top:5px}}
 html body .cancel-order-btn{border-radius:3px!important;border:1px solid var(--hair-strong)!important;background:none!important;color:var(--bad,#eb6263)!important;min-height:44px;font-weight:500}
+
+#stopList .stop.ask{grid-template-columns:24px minmax(0,1fr) 96px 56px}#stopList .stop.ask button.no{background:var(--surface);color:var(--text)}

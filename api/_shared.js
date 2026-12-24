@@ -94,6 +94,10 @@ export async function radarOrder(driverId,action,offer={},id=null){return sbFetc
 // One order inside a stacked offer: action picked_up, dropoff or undo.
 export async function radarStop(driverId,id,action,stop=null,offer={}){return sbFetch('rpc/radar_stop',{method:'POST',body:JSON.stringify({p_driver:driverId,p_id:id,p_action:action,p_stop:stop,p_offer:offer})});}
 
+// An offer Radar saw that was taken after its Accept button went, and an order Radar never saw at all.
+export async function radarTook(driverId,id){return sbFetch('rpc/radar_took',{method:'POST',body:JSON.stringify({p_driver:driverId,p_id:id})});}
+export async function radarMissed(driverId,payout,merchant){return sbFetch('rpc/radar_missed',{method:'POST',body:JSON.stringify({p_driver:driverId,p_payout:payout,p_merchant:merchant||null})});}
+
 // iOS Shortcuts may serialise coordinate dictionary values as text. Never coerce null/blank to zero.
 export function readGPS(body={},now=Date.now()){
  const value=v=>typeof v==='number'?v:typeof v==='string'&&v.trim()!==''?Number(v):NaN;

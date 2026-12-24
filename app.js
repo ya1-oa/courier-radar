@@ -379,11 +379,34 @@ function carried(){
   return Array.from({length:n},(_,i)=>({o,stop:i+1,name:same?(o.merchant||'Order')+', order '+(i+1):names[i],picked:(o.picked_stops||[]).includes(i+1),dropped:(o.dropped_stops||[]).includes(i+1)}));
  });
 }
+// Offers Radar saw this shift that were neither accepted nor skipped. The Accept button lasts a minute, and an order can be
+// taken in Uber without it, so for a while they can still be added.
+const NOT_TAKEN='radar_not_taken',notTaken=()=>{try{return JSON.parse(localStorage.getItem(NOT_TAKEN))||[]}catch{return []}};
+function unanswered(now=Date.now()){
+ const start=Date.parse(shift()?.startedAt||statsData?.activeShift?.started_at),no=notTaken();if(!Number.isFinite(start))return [];
+ return signalOffers().filter(o=>['observed','passed'].includes(o.state)&&Date.parse(o.captured_at)>=start&&now-Date.parse(o.captured_at)>60000&&now-Date.parse(o.captured_at)<2700000&&!no.includes(o.id)).slice(0,2);
+}
+async function answerOffer(id,took){
+ const o=offers.find(x=>x.id===id);if(!o||orderActionBusy)return;
+ if(!took){localStorage.setItem(NOT_TAKEN,JSON.stringify([...notTaken(),id].slice(-60)));stopHtml='';return render()}
+ orderActionBusy=true;
+ try{const r=await api('/api/action',{method:'POST',body:JSON.stringify({state:'took',offerId:id})});if(r.error||!r.persisted)throw Error(r.error||'Not saved. Try again.');
+  offers=offers.map(x=>x.id===id?{...x,state:'accepted'}:x);notice('Added, '+money(o.payout),'accept');render();await refreshData(true)}
+ catch(e){play('error');alert(e.message)}finally{orderActionBusy=false;stopHtml='';render()}
+}
+async function addMissed(){
+ if(orderActionBusy)return;const typed=prompt('What did the order pay?');if(typed==null)return;
+ const payout=Number(String(typed).replace(/[^0-9.]/g,''));if(!(payout>0&&payout<=300))return alert('Enter the pay, like 5.25');
+ const merchant=prompt('Which restaurant? You can leave this empty.')||'';orderActionBusy=true;
+ try{const r=await api('/api/action',{method:'POST',body:JSON.stringify({state:'missed',payout,merchant})});if(r.error||!r.persisted)throw Error(r.error||'Not saved. Try again.');notice('Added, '+money(payout),'accept');await refreshData(true)}
+ catch(e){play('error');alert(e.message)}finally{orderActionBusy=false;stopHtml='';render()}
+}
 let stopHtml='';
 function renderStops(){
  const box=$('stopList'),rows=carried(),many=rows.length>1,one=activeRows().length===1;
- document.body.classList.toggle('many-stops',many);box.hidden=!many;
- const html=!many?'':rows.map((r,i)=>'<div class="stop'+(r.dropped?' done':'')+'"><b>'+(i+1)+'</b><span>'+safeText(r.name)+'<small>'+(r.dropped?'Dropped off':r.picked?'You have it':'Not picked up yet')+'</small></span>'+(r.dropped?'':'<button type="button" data-stop="'+i+'">'+(r.picked?'Dropped it':'Got it')+'</button>')+'</div>').join('');
+ const asked=unanswered();document.body.classList.toggle('many-stops',many);box.hidden=!many&&!asked.length;
+ const ask=asked.map(o=>'<div class="stop ask"><b>?</b><span>'+money(o.payout)+' '+safeText(o.merchant||'Offer')+'<small>'+new Date(o.captured_at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+(o.offer_kind==='addon'?' add-on':'')+'. Did you take it?</small></span><button type="button" data-took="'+o.id+'">I took it</button><button type="button" class="no" data-nottaken="'+o.id+'">No</button></div>').join('');
+ const html=ask+(!many?'':rows.map((r,i)=>'<div class="stop'+(r.dropped?' done':'')+'"><b>'+(i+1)+'</b><span>'+safeText(r.name)+'<small>'+(r.dropped?'Dropped off':r.picked?'You have it':'Not picked up yet')+'</small></span>'+(r.dropped?'':'<button type="button" data-stop="'+i+'">'+(r.picked?'Dropped it':'Got it')+'</button>')+'</div>').join(''));
  if(html!==stopHtml){stopHtml=html;box.innerHTML=html}
  if(!many)return;
  $('quickNext').classList.toggle('hidden',!freshOffer());
@@ -489,7 +512,7 @@ $('idleCTA').onclick=async()=>{
 };
 if($('saveToken'))$('saveToken').onclick=async()=>{const value=$('token').value.trim();if(!value){alert('Paste your capture token first.');return}localStorage.setItem(TOKEN_KEY,value);statsAt=settingsAt=matrixAt=lastFeedSync=networkAt=0;liveMatrix=statsData=null;offers=[];$('saveToken').textContent='Saved ✓';$('saveToken').disabled=true;try{await refreshData();$('saveToken').textContent=feedSyncError?'Check token':'Saved ✓'}catch{}setTimeout(()=>{$('saveToken').textContent='Save token';$('saveToken').disabled=false},1800)};if($('testBtn'))$('testBtn').onclick=testCapture;if($('quickNext'))$('quickNext').onclick=async()=>{const btn=$('quickNext');if(btn?.disabled)return;btn.disabled=true;try{await mark('next')}finally{btn.disabled=false}};if($('finishOrder'))$('finishOrder').onclick=()=>{const rows=carried();if(rows.length<2)return mark('delivered');const left=rows.filter(r=>!r.dropped);stepOrder(left[0].o,left[0].picked?'delivered':'picked_up',{all:true})};
 $('orderDrawer').addEventListener('toggle',render);
-$('stopList').onclick=e=>{const b=e.target.closest('[data-stop]'),r=b&&carried()[Number(b.dataset.stop)];if(r)stepOrder(r.o,r.picked?'delivered':'picked_up',r.stop?{stop:r.stop}:{})};if($('acceptBtn'))$('acceptBtn').onclick=()=>mark('accepted');if($('rejectBtn'))$('rejectBtn').onclick=()=>mark('rejected');if($('cancelOrderBtn'))$('cancelOrderBtn').onclick=cancelActiveOrder;if($('shiftBtn'))$('shiftBtn').onclick=()=>{haptic([25,35,25]);toggleShift()};if($('closeRecap'))$('closeRecap').onclick=()=>$('shiftRecap').classList.add('hidden');if($('recapDone'))$('recapDone').onclick=()=>$('shiftRecap').classList.add('hidden');if($('startPlanRefresh'))$('startPlanRefresh').onclick=async()=>{haptic(18);await pingPresence('manual_sync');await refreshData();renderStartPlan()};if($('routeToTarget'))$('routeToTarget').onclick=()=>{logRecommendation('route_learned');openRoute('apple')};if($('routeApple'))$('routeApple').onclick=()=>{logRecommendation('route_apple');openRoute('apple')};if($('routeGoogle'))$('routeGoogle').onclick=()=>{logRecommendation('route_google');openRoute('google')};if($('chooseZone'))$('chooseZone').onclick=()=>{renderZonePicker();$('zonePicker')?.classList.toggle('hidden')};if($('locateBtn'))$('locateBtn').onclick=async()=>{await getLocation();await centerRadarMap(position);await renderMap()};if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){pingPresence('visible').finally(()=>refreshData(true))}});setInterval(()=>{updateClock();updateServerClock();renderIdleCommand()},1000);setInterval(()=>{if(!document.hidden&&token())refreshData(false)},8000);startHeartbeat();showOnboard();refreshData();getLocation().then(()=>renderMap()).catch(()=>null);render();renderIdleCommand();
+$('stopList').onclick=e=>{const q=e.target.closest('[data-took],[data-nottaken]');if(q)return answerOffer(q.dataset.took||q.dataset.nottaken,!!q.dataset.took);const b=e.target.closest('[data-stop]'),r=b&&carried()[Number(b.dataset.stop)];if(r)stepOrder(r.o,r.picked?'delivered':'picked_up',r.stop?{stop:r.stop}:{})};if($('acceptBtn'))$('acceptBtn').onclick=()=>mark('accepted');if($('rejectBtn'))$('rejectBtn').onclick=()=>mark('rejected');if($('cancelOrderBtn'))$('cancelOrderBtn').onclick=cancelActiveOrder;if($('shiftBtn'))$('shiftBtn').onclick=()=>{haptic([25,35,25]);toggleShift()};if($('closeRecap'))$('closeRecap').onclick=()=>$('shiftRecap').classList.add('hidden');if($('recapDone'))$('recapDone').onclick=()=>$('shiftRecap').classList.add('hidden');if($('startPlanRefresh'))$('startPlanRefresh').onclick=async()=>{haptic(18);await pingPresence('manual_sync');await refreshData();renderStartPlan()};if($('routeToTarget'))$('routeToTarget').onclick=()=>{logRecommendation('route_learned');openRoute('apple')};if($('routeApple'))$('routeApple').onclick=()=>{logRecommendation('route_apple');openRoute('apple')};if($('routeGoogle'))$('routeGoogle').onclick=()=>{logRecommendation('route_google');openRoute('google')};if($('chooseZone'))$('chooseZone').onclick=()=>{renderZonePicker();$('zonePicker')?.classList.toggle('hidden')};if($('locateBtn'))$('locateBtn').onclick=async()=>{await getLocation();await centerRadarMap(position);await renderMap()};if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){pingPresence('visible').finally(()=>refreshData(true))}});setInterval(()=>{updateClock();updateServerClock();renderIdleCommand()},1000);setInterval(()=>{if(!document.hidden&&token())refreshData(false)},8000);startHeartbeat();showOnboard();refreshData();getLocation().then(()=>renderMap()).catch(()=>null);render();renderIdleCommand();
 async function importUber(){
  const list=[...($('uberFile').files||[])],say=t=>$('importStatus').textContent=t,b=$('uberImport');if(!list.length)return say('Choose the zip file from Uber first.');
  b.disabled=true;
@@ -515,6 +538,7 @@ async function loadBusy(){
   say(r.done+' of '+r.total+' restaurants loaded.'+(r.failed?' BestTime has nothing for '+r.failed+'.':'')+(r.stopped?' Stopped: '+r.stopped:''));if(!r.stopped)play('finish');
  }catch(e){say('Not loaded: '+e.message)}finally{b.disabled=false}
 }
+document.querySelectorAll('.add-missed').forEach(b=>b.onclick=addMissed);
 $('busyLoad').onclick=loadBusy;
 // Fetches the street corners around the usual area once, a square at a time, while the app is open. Says nothing unless asked.
 async function loadStreets(tries=0){

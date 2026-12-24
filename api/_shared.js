@@ -119,5 +119,6 @@ export const claimTick=ticket=>sbFetch('rpc/radar_claim_tick',{method:'POST',bod
 export function receipt(result){
  const label=({accepted:'ACCEPTED',picked_up:'PICKED UP',delivered:'FINISHED',completed:'FINISHED',rejected:'SKIPPED',cancelled:'CANCELLED'})[result.state]||String(result.state).toUpperCase(),part=result.stops>1&&(result.event==='dropoff'&&'DROPPED OFF '+result.dropped?.length||result.event==='picked_up'&&'PICKED UP '+result.picked?.length);
  if(part){const text=part+' OF '+result.stops;return {...result,label:text,verdict:text,message:text,notification:text}}
- return {...result,label,verdict:label,message:label,notification:label};
+ const then=result.state==='accepted'?'. Next: picked up':result.state==='picked_up'?'. Next: finished':'';
+ return {...result,label,verdict:label,message:label+then,notification:label+then};
 }

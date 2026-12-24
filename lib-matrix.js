@@ -5,6 +5,7 @@ import {forecastEarnings} from './lib-forecast.js';
 import {nextStop} from './lib-rotate.js';
 import {curve as hourCurve,realPay} from './lib-uber.js';
 import {blend} from './lib-when.js';
+import {pull,spotFactor} from './lib-team.js';
 const M=60000,at=o=>Date.parse(o?.captured_at),sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
 const dist=(a,b)=>milesBetween(a?.lat,a?.lng,b?.lat,b?.lng);
 const names=['Local','Last 45 min','Same time block'];
@@ -88,14 +89,14 @@ export function estimator({data,learning,now,block}){
    const shape=count+PRIOR_HOURS[i]*60*overall,beta=minutes+PRIOR_HOURS[i]*60;
    return {name:names[i],minutes,count,perHour:60*shape/beta,p5:1-(beta/(beta+5))**shape,weight:learning.weights[i],brier:learning.scores[i]};
   });
-  // The network says how busy the moment is, everywhere alike, so it never favours one spot over another.
-  const lambda=boost*models.reduce((v,m)=>v+m.weight*m.perHour,0);
+  // One network says how busy the moment is, everywhere alike. The other says how well this spot draws orders.
+  const spot=spotFactor(data.where,point,now),lift=boost*spot,lambda=lift*models.reduce((v,m)=>v+m.weight*m.perHour,0);
   // A few local offers say little about pay or trip length, so they lean on all offers with the weight of ten.
   const paid=data.priced?priced.filter(o=>dist(o,point)<.5):local.rows;
   const lean=f=>local.count?(sum(paid,f)+PRIOR_OFFERS*sum(priced,f)/priced.length)/(paid.length+PRIOR_OFFERS):null;
   const avg=lean(o=>+o.payout),eta=lean(o=>+o.eta_minutes),worth=avg==null?null:realPay(avg,eta,data.history);
   return {minutes:local.minutes,count:local.count,lambda,wait:60/lambda,avg,eta,worth,
-   p5:boost===1?sum(models,m=>m.weight*m.p5):1-(1-sum(models,m=>m.weight*m.p5))**boost,rate:avg?60*worth/(60/lambda+eta):null,models};
+   p5:lift===1?sum(models,m=>m.weight*m.p5):1-(1-sum(models,m=>m.weight*m.p5))**lift,spot,rate:avg?60*worth/(60/lambda+eta):null,models};
  };
 }
 export function matrix(input,data=exposureData(input)){
@@ -111,13 +112,15 @@ export function matrix(input,data=exposureData(input)){
  const block=dispatchBlock(now),pooled=data.sample(null),baseline=data.sample(null,0,block);
  const speed=Number(settings['speed_'+settings.active_speed_level+'_mph'])||12;
  const travel=d=>Math.ceil(60*d*1.25/Math.max(3,speed));
- data.boost=1;data.level=1;
+ data.boost=1;data.level=1;data.where=null;
  let estimate=estimator({data,learning,now,block}),current=fresh?estimate(pos):null,net=null;
  if(input.when&&data.rate&&shift)try{
   const b=blend(input.when,data,input,{current,idleMinutes:idle.busy?0:idle.minutes,logs});
   net=b.evidence;data.boost=b.boost;data.level=b.level;
   estimate=estimator({data,learning,now,block});if(current)current=estimate(pos);
  }catch(err){console.error('When network',err.message)}
+ if(input.where){data.where=input.where;estimate=estimator({data,learning,now,block});if(current)current=estimate(pos)}
+ const team={when:net?{id:net.id,say:net.say}:null,where:input.where?{id:input.where.id,pull:current?pull(input.where,pos,now):null,factor:current?.spot??null}:null,value:input.value?{id:input.value.id}:null};
  const reliable=m=>m?.minutes>=30&&m.count>=3;
  const range=remainingBatteryMiles(policy,offers),horizon=Math.min(h,60);
  const candidates=[];
@@ -156,7 +159,7 @@ export function matrix(input,data=exposureData(input)){
   model:{verifiedAvailableMinutes:pooled.minutes,pooled:{rate:(pooled.count+1)/(pooled.minutes+60)*completion}}};
  const forecast=forecastEarnings(forecastInput);
  const evidence={version:'matrix-4',minuteKey:Math.floor(now/M),...clock,goal,todayEarned,remaining,requiredRate:h?remaining*60/h:null,
-  forecast,learning,net,current,models:current?.models||[],candidates,target,idleMinutes:idle.minutes,gpsFresh:fresh,
+  forecast,learning,net,team,current,models:current?.models||[],candidates,target,idleMinutes:idle.minutes,gpsFresh:fresh,
   next5Probability:!idle.busy&&reliable(current)&&h>=5?current.p5:null,block,blockSamples:baseline.count,range,
   heatmap:heat?{capturedAt:heat.created_at,matches:heat.evidence.matches||[]}:null,exposureMinutes:pooled.minutes,
   idle:data.idle.minutes,coverage:'Captured offers over idle time on shift. No Uber queue access.'};

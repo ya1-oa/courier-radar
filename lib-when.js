@@ -2,6 +2,8 @@
 // hundred multiplications. It shares the forecast with the formula, and its share follows how each has scored live.
 import {workday} from './lib-shift.js';
 const M=60000,HOUR=3600000,at=o=>Date.parse(o.captured_at);
+// Fewer checks than this say nothing, so until then nobody's share moves.
+export const PROOF=30;
 export const VERSION=1,INPUTS=26,SHARE=[.1,.9];
 const clock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hourCycle:'h23',weekday:'short',hour:'2-digit',minute:'2-digit'});
 const local=t=>{const p=Object.fromEntries(clock.formatToParts(t).map(x=>[x.type,x.value]));return {dow:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].indexOf(p.weekday),hour:+p.hour+p.minute/60}};
@@ -16,7 +18,7 @@ export function times(model,x){
  const z=model.at.map((i,k)=>Math.max(-4,Math.min(4,(x[i]-model.mean[k])/model.std[k])));
  return Math.exp(model.nets.reduce((s,n)=>s+Math.max(-3,Math.min(3,run(n,z))),0)/model.nets.length);
 }
-const numbers=text=>{const b=Buffer.from(text,'base64');return Array.from({length:b.length/2},(_,i)=>b.readInt16LE(2*i)/4096)};
+export const numbers=text=>{const b=Buffer.from(text,'base64');return Array.from({length:b.length/2},(_,i)=>b.readInt16LE(2*i)/4096)};
 export function prepare(row){
  const raw=row?.artifact;if(!raw||raw.version!==VERSION||!raw.nets?.length)return null;
  const week=t=>{const v=numbers(t);return Array.from({length:7},(_,d)=>v.slice(24*d,24*d+24))};
@@ -48,7 +50,7 @@ export function share(logs,id){
   const y=l.outcome_qualified_offer?1:0,ll=p=>Math.log(Math.max(1e-6,y?p:1-p));
   lead+=ll(e.netP5)-ll(e.mathP5);net+=(e.netP5-y)**2;math+=(e.mathP5-y)**2;n++;until=t+5*M;
  }
- return {n,lead,say:Math.max(SHARE[0],Math.min(SHARE[1],1/(1+Math.exp(-lead)))),netError:n?net/n:null,mathError:n?math/n:null};
+ return {n,lead,say:n<PROOF?.5:Math.max(SHARE[0],Math.min(SHARE[1],1/(1+Math.exp(-lead)))),netError:n?net/n:null,mathError:n?math/n:null};
 }
 export function blend(model,data,input,{current,idleMinutes,logs}){
  const now=input.now,s=share(logs,model.id),m=Math.max(.4,Math.min(2.5,times(model,inputs(model,data,{now,offers:input.offers,idleMinutes}))));

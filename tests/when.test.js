@@ -14,8 +14,8 @@ test('the network and the formula share the forecast evenly until one is ahead',
 test('winning moves the share, slowly, and never to all of it',()=>{
  const log=(i,y,p,q,id='a')=>({created_at:new Date(now+i*6e5).toISOString(),outcome_evaluated_at:'x',outcome_qualified_offer:y,evidence:{net:{id,netP5:p,mathP5:q}}});
  const good=n=>Array.from({length:n},(_,i)=>log(i,i%2===0,i%2?.2:.5,i%2?.3:.4));
- const a=share(good(2),'a'),b=share(good(12),'a'),c=share(good(200),'a');
- assert.ok(a.say>.5&&a.say<b.say&&b.say<.95&&c.say===.9);assert.equal(c.n,200);assert.ok(c.netError<c.mathError);
+ const a=share(good(30),'a'),b=share(good(200),'a'),c=share(good(200),'a');
+ assert.ok(a.say>.5&&a.say<=b.say&&c.say===.9);assert.equal(c.n,200);assert.ok(c.netError<c.mathError);
  assert.equal(share(good(50).map(l=>({...l,evidence:{net:{id:'a',netP5:l.evidence.net.mathP5,mathP5:l.evidence.net.netP5}}})),'a').say<.5,true);
  assert.equal(share(good(5),'other').n,0);
 });

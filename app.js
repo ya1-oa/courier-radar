@@ -98,10 +98,10 @@ function renderLive(){
 }
 // How the network and the formula are doing against each other, from forecasts scored on real offers.
 function renderNet(){
- const n=liveMatrix?.evidence?.net,el=$('netState');if(!el||!n)return;
- const busy=n.times>=1.1?'busier than usual for this hour':n.times<=.9?'slower than usual for this hour':'about usual for this hour';
- const score=n.checks?(n.netError<n.mathError?'The network is ahead':n.netError>n.mathError?'The formula is ahead':'They are level')+' after '+n.checks+(n.checks===1?' check':' checks')+' (error '+n.netError.toFixed(3)+' against '+n.mathError.toFixed(3)+').':'No checks yet.';
- el.textContent='It says '+busy+'. It has '+Math.round(100*n.say)+'% of the say, the formula has the rest. '+score;
+ const e=liveMatrix?.evidence,n=e?.net,t=e?.team,el=$('netState');if(!el||!t)return;
+ const busy=!n?'not running':n.times>=1.1?'busier than usual for this hour':n.times<=.9?'slower than usual for this hour':'about usual for this hour',f=t.where?.factor;
+ const score=!n?.checks?'':' '+(n.netError<n.mathError?'It is ahead of the math':n.netError>n.mathError?'The math is ahead':'Level with the math')+' after '+n.checks+(n.checks===1?' check':' checks')+(n.checks<30?', and nobody\'s share moves before 30.':'.');
+ el.textContent='When: '+busy+(n?', '+Math.round(100*n.say)+'% of the say.':'.')+score+' Where: '+(!t.where?'not running.':f==null?'waiting for your location.':f>=1.05?'a better spot than your usual.':f<=.95?'a weaker spot than your usual.':'about your usual spot.')+' Order time: '+(t.value?'mixed with Uber\'s estimate on every offer.':'not running.')+' The math has the rest.';
 }
 function renderIdleCommand(){renderNet();
  const box=$('idleCommand'),timer=$('idleTimer'),action=$('moveAction'),why=$('moveReason'),cta=$('idleCTA');

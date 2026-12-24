@@ -8,7 +8,7 @@ import { cors, requireToken, dbConfigured, bodyOf, radarOrder, select, insert, p
 export function simpleDecision(parsed,body={},target=35){
  const payout=Number(parsed.payout), minutes=Number(parsed.etaMinutes);
  if(!(payout>0&&minutes>0))return null;
- const c=body.optimizerContext||{},alternatives=c.alternatives||[],cycle=minutes+(c.returnMinutes||0);
+ const c=body.optimizerContext||{},alternatives=c.alternatives||[],busy=c.time?.net!=null&&c.time.minutes>0?c.time.minutes:minutes,cycle=busy+(c.returnMinutes||0);
  const rate={effectiveMinutes:cycle,dollarsPerHour:Number((60*payout/cycle).toFixed(2)),advertised:60*payout/minutes};
  const raw=body.acceptanceRate,ar=raw==null||raw===''?null:Number(String(raw).replace('%',''));
  const acceptanceRate=Number.isFinite(ar)&&ar>=0&&ar<=100?ar:null;
@@ -24,7 +24,7 @@ export function simpleDecision(parsed,body={},target=35){
  const margin=.15+Math.min(.35,(c.idleMinutes||0)/120);
  const bank=c.goal!=null&&c.earned+payout>=c.goal&&c.earned<c.goal;
  // With enough history, both sides count the guarantee. A tie is a take: a skip also costs acceptance. The older rule is only for a rider without it.
- const line=c.bar?.dollarsPerHour,real=line!=null?60*worth({payout,miles:parsed.miles,minutes,stack:parsed.stackCount},c.pay)/cycle:null;
+ const line=c.bar?.dollarsPerHour,real=line!=null?60*worth({payout,miles:parsed.miles,minutes:busy,stack:parsed.stackCount},c.pay)/cycle:null;
  const room=horizon==null||horizon>=minutes+60/(c.bar?.ordersPerHour||1);
  const skip=!protect&&!bank&&!parsed.isAddOn&&(line!=null?room&&real<line-1:canWait&&alternativeRate>rate.dollarsPerHour*(1+margin));
  const why=line==null?null:'Worth about $'+real.toFixed(0)+'/h with your top-up'+(c.returnMinutes?' and '+(c.returnGuessed?'about ':'')+c.returnMinutes+' min back':'')+'. Waiting is worth about $'+line.toFixed(0)+'/h.';

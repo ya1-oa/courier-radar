@@ -96,7 +96,14 @@ function renderLive(){
  if($('adviceBody').hidden)return;
  $('liveModel').innerHTML=on?liveHtml(o,liveMatrix.history||[],Date.now(),safeText):'';
 }
-function renderIdleCommand(){
+// How the network and the formula are doing against each other, from forecasts scored on real offers.
+function renderNet(){
+ const n=liveMatrix?.evidence?.net,el=$('netState');if(!el||!n)return;
+ const busy=n.times>=1.1?'busier than usual for this hour':n.times<=.9?'slower than usual for this hour':'about usual for this hour';
+ const score=n.checks?(n.netError<n.mathError?'The network is ahead':n.netError>n.mathError?'The formula is ahead':'They are level')+' after '+n.checks+(n.checks===1?' check':' checks')+' (error '+n.netError.toFixed(3)+' against '+n.mathError.toFixed(3)+').':'No checks yet.';
+ el.textContent='It says '+busy+'. It has '+Math.round(100*n.say)+'% of the say, the formula has the rest. '+score;
+}
+function renderIdleCommand(){renderNet();
  const box=$('idleCommand'),timer=$('idleTimer'),action=$('moveAction'),why=$('moveReason'),cta=$('idleCTA');
  if(!box||!timer)return;
  const state=idleState();if(state.busy)spot=null;const rec=recommendation();

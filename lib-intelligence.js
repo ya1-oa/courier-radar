@@ -3,25 +3,35 @@ import {exposureData,matrix,evaluateWindow,outlook} from './lib-matrix.js';
 import {activeModels,prepare,shadow} from './lib-neural.js';
 import {finished,periods} from './lib-shift.js';
 import {milesBetween} from './lib-dispatch.js';
+import {prepare as prepareWhen} from './lib-when.js';
+import {bar,usualArea,EDGE} from './lib-bar.js';
 
+let kept={at:0};
+async function whenRow(filter,now){
+ if(kept.filter===filter&&now-kept.at>=0&&now-kept.at<600000)return kept.model;
+ try{const [row]=await select('when_models?'+filter+'&active=is.true&select=version,artifact&limit=1'),model=prepareWhen(row);kept={at:now,filter,model};return model}
+ catch(err){console.error('When network',err.message);return null}
+}
 export async function loadInputs(driver,now=Date.now(),fix){
  const filter='driver_id=eq.'+driver, since=new Date(now-90*86400000).toISOString();
  const read=(table,fields,limit)=>newest(table+'?'+filter+'&captured_at=gte.'+since+'&order=captured_at.desc,id.desc&select='+fields,limit);
  const history=(context,n,extra='')=>select('recommendation_logs?'+filter+'&context=eq.'+context+extra+'&order=created_at.desc&limit='+n);
- const [shifts,offers,events,pings,settings,latest,trained,heatmaps,decisions,profile]=await Promise.all([
+ const [shifts,offers,events,pings,settings,latest,trained,heatmaps,decisions,profile,when]=await Promise.all([
 
   select('shifts?'+filter+'&started_at=gte.'+since+'&order=started_at.desc&limit=100'),
-  read('offers','id,state,merchant,payout,miles,eta_minutes,final_payout,captured_at,lat,lng,offer_kind,dropoff_text,dropoff_lat,dropoff_lng',1000),
+  read('offers','id,state,merchant,payout,miles,eta_minutes,final_payout,captured_at,lat,lng,offer_kind,stack_count,dropoff_text,dropoff_lat,dropoff_lng',1000),
   read('offer_events','offer_id,event,captured_at,lat,lng',3000),
   read('presence','captured_at,lat,lng,event,vehicle',5000),
   select('driver_settings?'+filter+'&limit=1'),
   history('minute_model',90),history('minute_model',250,'&outcome_evaluated_at=not.is.null'),
   history('heatmap_observation',100,'&created_at=gte.'+since),history('offer_evaluation',40),
   // Without an imported Uber history the model works as it did before.
-  select('uber_profile?'+filter+'&select=summary&limit=1').catch(()=>[])]);
+  select('uber_profile?'+filter+'&select=summary&limit=1').catch(()=>[]),
+  // Without a trained network the formula works alone.
+  whenRow(filter,now)]);
  const logs=[...new Map([...latest,...trained].map(l=>[l.id,l])).values()];
  const vehicle=shifts[0]?.vehicle||settings[0]?.vehicle;
- return {driver,now,fix,shifts,offers,events,pings:pings.filter(p=>!['offline','shift_end'].includes(p.event)&&(!vehicle||!p.vehicle||p.vehicle===vehicle)),settings:settings[0],logs,heatmaps:heatmaps.slice(0,3),scans:heatmaps,decisions,uber:profile?.[0]?.summary||null};
+ return {driver,now,fix,shifts,offers,events,pings:pings.filter(p=>!['offline','shift_end'].includes(p.event)&&(!vehicle||!p.vehicle||p.vehicle===vehicle)),settings:settings[0],logs,heatmaps:heatmaps.slice(0,3),scans:heatmaps,decisions,when,uber:profile?.[0]?.summary||null};
 }
 
 export function outcomeHistory(input){
@@ -72,6 +82,11 @@ export function opportunity(input,offer,drop){
  const data=exposureData(input),{pos,evidence:e,travel}=matrix(input,data);
  const context={goal:e.goal,earned:e.todayEarned,remainingMinutes:e.remainingMinutes,idleMinutes:e.idleMinutes,
   range:e.range,destinationKnown:!!drop,returnMinutes:null,expectedWaitMinutes:null,alternatives:[],localSamples:0};
+ // What waiting is worth right now, from the usual orders for this hour. It needs no position.
+ const perHour=data.rate?data.rate(input.now)*(data.level||1):e.current?.lambda;
+ context.bar=bar(perHour,data.priced,input.uber);context.pay=input.uber?{floor:input.uber.floor,tipShare:input.uber.tipShare,basePay:input.uber.basePay}:null;
+ const home=usualArea(data.arrivals),away=drop&&home?milesBetween(drop.lat,drop.lng,home.lat,home.lng):null;
+ if(away!=null){context.awayMiles=+away.toFixed(1);const there=data.sample(drop);context.returnMinutes=there.minutes>=30&&there.count>=3?0:travel(Math.max(0,away-EDGE))}
  if(!pos)return context;
  const local=data.sample(pos);
  let back=0;
@@ -80,7 +95,7 @@ export function opportunity(input,offer,drop){
   const d=milesBetween(pos.lat,pos.lng,drop.lat,drop.lng);
   context.backToOriginMinutes=travel(d);
   if(there.minutes>=30&&there.count>=3)context.returnMinutes=0;
-  else if(there.minutes>=30&&there.count===0&&local.count>=3&&local.minutes>=30)context.returnMinutes=travel(d);
+  else if(context.returnMinutes==null&&there.minutes>=30&&there.count===0&&local.count>=3&&local.minutes>=30)context.returnMinutes=travel(d);
   back=context.returnMinutes??0;
   context.destinationSamples=there.count;
  }

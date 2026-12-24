@@ -95,9 +95,12 @@ export function summarize({trips,online,extra},{skip=()=>false}={}){
  const near=h=>{let o=0,n=0;for(const k of [-1,0,1]){o+=open[(h+k+24)%24];n+=orders[(h+k+24)%24]}return (n+K*all)/(o+K)};
  const hours=open.map((o,h)=>+((orders[h]+K*near(h))/(o+K)).toFixed(3));
  const paid=done.filter(t=>t.base!=null),base=sum(paid,t=>t.base),tips=sum(paid,t=>t.tip);
+ // Base pay grows with distance. The fit leans on the ordinary orders, so a few odd ones do not move it.
+ let basePay=null;const lone=paid.filter(t=>t.base>0&&t.delivery_miles!=null).map(t=>[(t.delivery_miles||0)+(t.to_pickup_miles||0),t.base]);
+ if(lone.length>=50){let w=lone.map(()=>1);for(let i=0;i<20;i++){let n=0,x=0,y=0,xx=0,xy=0;lone.forEach(([a,b],k)=>{const v=w[k];n+=v;x+=v*a;y+=v*b;xx+=v*a*a;xy+=v*a*b});const m=(n*xy-x*y)/(n*xx-x*x),c=(y-m*x)/n;if(!Number.isFinite(m+c))break;basePay=[+c.toFixed(2),+m.toFixed(2)];w=lone.map(([a,b])=>1/Math.max(.3,Math.abs(b-c-m*a)))}}
  // What the guarantee has really come to per active hour, from the payments themselves.
  const floors=extra.filter(x=>x.kind==='prop22'&&x.period_start&&x.amount>0).map(x=>{const a=dayStart(x.period_start),b=dayStart(x.period_end),T=paid.filter(t=>{const u=Date.parse(t.accepted_at);return u>=a&&u<b}),eng=sum(online.filter(s=>s.state!=='open'),s=>Math.max(0,Math.min(b,Date.parse(s.ended_at))-Math.max(a,Date.parse(s.started_at))))/HOUR;return eng>10?{at:x.paid_on,rate:(x.amount+sum(T,t=>t.base)-MILE*sum(T,t=>(t.to_pickup_miles||0)+(t.delivery_miles||0)))/eng}:null}).filter(Boolean).sort((a,b)=>a.at<b.at?1:-1).slice(0,4).map(x=>x.rate).sort((a,b)=>a-b);
- return {version:1,from:done[0]?.accepted_at||null,to:iso(to),trips:done.length,openHours:+raw.open.toFixed(1),activeHours:+raw.engaged.toFixed(1),hours,floor:floors.length?+((floors[(floors.length-1)>>1]+floors[floors.length>>1])/2).toFixed(2):null,mile:MILE,
+ return {version:1,basePay,from:done[0]?.accepted_at||null,to:iso(to),trips:done.length,openHours:+raw.open.toFixed(1),activeHours:+raw.engaged.toFixed(1),hours,floor:floors.length?+((floors[(floors.length-1)>>1]+floors[floors.length>>1])/2).toFixed(2):null,mile:MILE,
   tipShare:base+tips?+(tips/(base+tips)).toFixed(3):null,base:+base.toFixed(2),tips:+tips.toFixed(2),extra:+sum(extra,x=>x.amount).toFixed(2)};
 }
 export const curve=summary=>Array.isArray(summary?.hours)&&summary.hours.length===24&&summary.hours.every(x=>x>0)?t=>summary.hours[hourOf(t)]:null;

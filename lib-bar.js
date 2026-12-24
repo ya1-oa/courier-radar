@@ -23,3 +23,5 @@ export function usualArea(rows){
  const mid=k=>{const v=rows.map(o=>+o[k]).filter(Number.isFinite).sort((a,b)=>a-b);return v[v.length>>1]},at={lat:mid('lat'),lng:mid('lng')};
  return rows.length>=ENOUGH&&at.lat!=null&&at.lng!=null?at:null;
 }
+// Miles from the usual area where a trip tends to end, from its length and where it starts. Half were within 0.4 mi.
+export const outBy=(miles,start)=>.2+.33*miles+.89*start;

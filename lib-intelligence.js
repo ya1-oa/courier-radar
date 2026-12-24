@@ -4,7 +4,7 @@ import {activeModels,prepare,shadow} from './lib-neural.js';
 import {finished,periods} from './lib-shift.js';
 import {milesBetween} from './lib-dispatch.js';
 import {prepare as prepareWhen} from './lib-when.js';
-import {bar,usualArea,EDGE} from './lib-bar.js';
+import {bar,usualArea,outBy,EDGE} from './lib-bar.js';
 
 let kept={at:0};
 async function whenRow(filter,now){
@@ -85,8 +85,12 @@ export function opportunity(input,offer,drop){
  // What waiting is worth right now, from the usual orders for this hour. It needs no position.
  const perHour=data.rate?data.rate(input.now)*(data.level||1):e.current?.lambda;
  context.bar=bar(perHour,data.priced,input.uber);context.pay=input.uber?{floor:input.uber.floor,tipShare:input.uber.tipShare,basePay:input.uber.basePay}:null;
- const home=usualArea(data.arrivals),away=drop&&home?milesBetween(drop.lat,drop.lng,home.lat,home.lng):null;
- if(away!=null){context.awayMiles=+away.toFixed(1);const there=data.sample(drop);context.returnMinutes=there.minutes>=30&&there.count>=3?0:travel(Math.max(0,away-EDGE))}
+ const home=usualArea(data.arrivals),from=(d)=>milesBetween(d.lat,d.lng,home.lat,home.lng);
+ // Only the distance this order adds counts. Someone already out there rides back either way.
+ const start=home&&pos?from(pos):0,extra=away=>travel(Math.max(0,away-Math.max(EDGE,start))),far=20;
+ if(home&&drop&&from(drop)<far){const there=data.sample(drop);context.awayMiles=+from(drop).toFixed(1);context.returnMinutes=there.minutes>=30&&there.count>=3?0:extra(from(drop))}
+ // The street was not found. How far out a trip of this length usually ends, from the rider's own drop-offs.
+ else if(home&&pos&&start<far&&offer.miles>0&&!offer.isAddOn){const away=outBy(offer.miles,start);context.awayMiles=+away.toFixed(1);context.returnMinutes=extra(away);context.returnGuessed=true}
  if(!pos)return context;
  const local=data.sample(pos);
  let back=0;

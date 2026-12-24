@@ -21,3 +21,12 @@ test('a poor offer is a skip, a long idle wait does not change that, and the rid
  assert.match(go(poor).reason,/Waiting is worth about \$24/);
 });
 test('the usual area needs enough offers',()=>{assert.deepEqual(usualArea(offers),{lat:1,lng:1});assert.equal(usualArea(offers.slice(0,5)),null)});
+import {opportunity} from '../lib-intelligence.js';
+test('the ride back counts only the distance an order adds, and is estimated when the street is unknown',()=>{
+ const now=Date.parse('2026-12-23T22:00:00Z'),iso=m=>new Date(now-m*6e4).toISOString(),shift={started_at:iso(600),ended_at:null};
+ const offers=Array.from({length:30},(_,i)=>({id:i+1,state:'passed',payout:8,miles:1.5,eta_minutes:18,captured_at:iso(590-i*19),lat:34,lng:-118,offer_kind:'single'}));
+ const at=(lat,drop,miles=3)=>opportunity({now,offers,events:[],pings:offers.map(o=>({captured_at:o.captured_at,lat:34,lng:-118,event:'x'})),shifts:[shift],scans:[],logs:[],heatmaps:[],decisions:[],settings:{speed_mid_mph:20,active_speed_level:'mid'},uber:null,fix:{lat,lng:-118}},{payout:8,etaMinutes:18,miles},drop);
+ const far={lat:34+3/69,lng:-118},c=at(34,far);assert.ok(c.returnMinutes>=7&&c.returnMinutes<=9);assert.ok(!c.returnGuessed);
+ assert.equal(at(34+4/69,far).returnMinutes,0);assert.equal(at(34,{lat:34.005,lng:-118}).returnMinutes,0);
+ const g=at(34,null,6);assert.ok(g.returnGuessed&&g.returnMinutes>=4);assert.equal(at(34,null,1).returnMinutes,0);
+});

@@ -1,6 +1,7 @@
 import {milesBetween,dispatchZone} from './lib-dispatch.js';
 import {marketCellFor} from './lib-network.js';
 import {select,patch} from './api/_shared.js';
+import {pairOf} from './lib-streets.js';
 const norm=x=>String(x||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f'’]/g,'').replace(/[^a-z0-9]/g,'');
 const distance=(a,b)=>milesBetween(a?.lat,a?.lng,b?.lat,b?.lng);
 export function matchHeat(text,redLabels,merchants,gps){
@@ -35,7 +36,7 @@ function road(s){
 export function crossing(text){
  return String(text||'').replace(/^.*\)\s*/,'').split(',')[0].replace(/\bBlva\b/g,'Blvd').replace(/\bPI\b/g,'Pl').replace(/\bll(?=th\b)/g,'11').replace(/\bCalifornia State Route 187\b/i,'Venice Blvd').trim();
 }
-export async function locate(text,gps,orders=[],miles,wait=2500){
+export async function locate(text,gps,orders=[],miles,wait=2500,driver=null){
  if(!text||gps?.lat==null)return null;
  const here=crossing(text),same=o=>norm(o.dropoff_text)===norm(text)||(here.includes('&')&&norm(crossing(o.dropoff_text))===norm(here));
  const close=p=>distance(gps,p)<Math.min(20,Math.max(2,Number(miles||0)*1.6+1));
@@ -44,6 +45,12 @@ export async function locate(text,gps,orders=[],miles,wait=2500){
   const p={lat:+known.dropoff_lat,lng:+known.dropoff_lng,source:'prior_match'};
   if(close(p))return p;
  }
+ // The corners kept in the database answer at once. Two far-apart corners with the same names are left alone.
+ const names=driver&&pairOf(here);
+ if(names)try{
+  const rows=(await select('street_corners?driver_id=eq.'+driver+'&a=eq.'+encodeURIComponent(names[0])+'&b=eq.'+encodeURIComponent(names[1])+'&select=lat,lng&limit=40')).filter(close);
+  if(rows.length&&rows.every(p=>distance(rows[0],p)<.1))return {lat:+rows[0].lat,lng:+rows[0].lng,source:'osm_intersection'};
+ }catch(e){console.error('Corner lookup failed',e.message)}
  // Query public crossing street names only, using a coarse search area. Never send the screenshot or a house number.
  const pair=here.split(/\s*&\s*/).map(road);
  if(pair.length!==2||!pair.every(Boolean))return null;
@@ -70,7 +77,7 @@ export async function locateMissed(driver,now=Date.now()){
  if(!missed.length)return null;
  const o=missed.find(o=>['accepted','arrived','picked_up'].includes(o.state))||missed[Math.floor(now/60000)%missed.length];
  const known=await select(f+'&destination_source=in.(osm_intersection,prior_match)&order=captured_at.desc&limit=300&select=dropoff_text,dropoff_lat,dropoff_lng');
- const p=await locate(o.dropoff_text,{lat:+o.lat,lng:+o.lng},known,o.miles,9000);if(!p)return false;
+ const p=await locate(o.dropoff_text,{lat:+o.lat,lng:+o.lng},known,o.miles,9000,driver);if(!p)return false;
  await patch('offers?id=eq.'+o.id+'&driver_id=eq.'+driver+'&dropoff_lat=is.null',destinationFields(o.dropoff_text,p,o.vehicle));
  return true;
 }

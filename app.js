@@ -516,6 +516,14 @@ async function loadBusy(){
  }catch(e){say('Not loaded: '+e.message)}finally{b.disabled=false}
 }
 $('busyLoad').onclick=loadBusy;
+// Fetches the street corners around the usual area once, a square at a time, while the app is open. Says nothing unless asked.
+async function loadStreets(tries=0){
+ if(!token()||localStorage.getItem('radar_streets')==='1')return;
+ if(document.hidden)return setTimeout(()=>loadStreets(tries),30000);
+ try{const r=await api('/api/heat?resource=streets',{method:'POST',body:'{}'});if(r.ready&&!r.left){localStorage.setItem('radar_streets','1');log('Streets saved');return}if(r.ready)setTimeout(()=>loadStreets(r.wait?tries+1:0),r.wait?60000:4000)}
+ catch{if(tries<5)setTimeout(()=>loadStreets(tries+1),60000)}
+}
+setTimeout(loadStreets,15000);
 function setTab(name){play('tap');const current=document.querySelector('.view.active'),next=document.querySelector(`.view[data-view="${name}"]`);if(current===next)return;const order=['live','history','money','plan'],dir=order.indexOf(name)>=order.indexOf(current?.dataset.view)?1:-1;document.documentElement.style.setProperty('--swipe-dir',dir);document.querySelectorAll('.nav-btn').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));current?.classList.add('view-leaving');next?.classList.add('view-entering');requestAnimationFrame(()=>{current?.classList.remove('active','view-leaving');next?.classList.add('active');next?.classList.remove('view-entering')});if(name==='live')setTimeout(()=>renderMap(),260);window.scrollTo({top:0,behavior:'instant'});}
 document.querySelectorAll('.nav-btn').forEach(btn=>btn.onclick=()=>{haptic(12);setTab(btn.dataset.tab)});
 // The top bar: money today, what is left, the pace that needs, and one mark for online. Trouble replaces the second line.

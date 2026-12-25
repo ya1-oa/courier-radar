@@ -95,7 +95,9 @@ export function opportunity(input,offer,drop){
  context.bar=bar(perHour,data.priced,input.uber);context.pay=input.uber?{floor:input.uber.floor,tipShare:input.uber.tipShare,basePay:input.uber.basePay}:null;
  const home=usualArea(data.arrivals),from=(d)=>milesBetween(d.lat,d.lng,home.lat,home.lng);
  // Only the distance this order adds counts. Someone already out there rides back either way.
- const start=home&&pos?from(pos):0,extra=away=>travel(Math.max(0,away-Math.max(EDGE,start))),far=20;
+ // The same goes for an add-on when an order already in hand ends out there.
+ const carried=home&&offer.isAddOn?input.offers.filter(o=>['accepted','arrived','picked_up'].includes(o.state)&&o.dropoff_lat!=null&&input.now-Date.parse(o.captured_at)<3*3600000).map(o=>from({lat:+o.dropoff_lat,lng:+o.dropoff_lng})):[];
+ const start=home?Math.max(pos?from(pos):0,...carried):0,extra=away=>travel(Math.max(0,away-Math.max(EDGE,start))),far=20;
  if(home&&drop&&from(drop)<far){const there=data.sample(drop);context.awayMiles=+from(drop).toFixed(1);context.returnMinutes=there.minutes>=30&&there.count>=3?0:extra(from(drop))}
  // The street was not found. How far out a trip of this length usually ends, from the rider's own drop-offs.
  else if(home&&pos&&start<far&&offer.miles>0&&!offer.isAddOn){const away=outBy(offer.miles,start);context.awayMiles=+away.toFixed(1);context.returnMinutes=extra(away);context.returnGuessed=true}

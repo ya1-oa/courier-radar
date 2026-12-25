@@ -26,10 +26,10 @@ export function simpleDecision(parsed,body={},target=35){
  // With enough history, both sides count the guarantee. A tie is a take: a skip also costs acceptance. The older rule is only for a rider without it.
  const line=c.bar?.dollarsPerHour,real=line!=null?60*worth({payout,miles:parsed.miles,minutes:busy,stack:parsed.stackCount},c.pay)/cycle:null;
  const room=horizon==null||horizon>=minutes+60/(c.bar?.ordersPerHour||1);
- const skip=!protect&&!bank&&!parsed.isAddOn&&(line!=null?room&&real<line-1:canWait&&alternativeRate>rate.dollarsPerHour*(1+margin));
- const why=line==null?null:'Worth about $'+real.toFixed(0)+'/h with your top-up'+(c.returnMinutes?' and '+(c.returnGuessed?'about ':'')+c.returnMinutes+' min back':'')+'. Waiting is worth about $'+line.toFixed(0)+'/h.';
+ const skip=!protect&&!bank&&(line!=null?(parsed.isAddOn||room)&&real<line-1:!parsed.isAddOn&&canWait&&alternativeRate>rate.dollarsPerHour*(1+margin));
+ const why=line==null?null:(parsed.isAddOn?'For the time it adds, worth about $':'Worth about $')+real.toFixed(0)+'/h with your top-up'+(c.returnMinutes?' and '+(c.returnGuessed?'about ':'')+c.returnMinutes+' min back':'')+'. Waiting is worth about $'+line.toFixed(0)+'/h.';
  const verdict=check?'CHECK':skip?'SKIP':'TAKE';
- const reason=check?'Check remaining range or stop time before taking this offer.':protect?'Protect your configured acceptance floor.':bank?'This offer covers the remaining goal.':parsed.isAddOn?'Incremental offer. Confirm the extra distance and remaining stops.':why||(skip?'Better observed offers cover the estimated wait and delivery time.':'No reliable better use of this time after waiting.');
+ const reason=check?'Check remaining range or stop time before taking this offer.':protect?'Protect your configured acceptance floor.':bank?'This offer covers the remaining goal.':why||(parsed.isAddOn?'Incremental offer. Confirm the extra distance and remaining stops.':null)||(skip?'Better observed offers cover the estimated wait and delivery time.':'No reliable better use of this time after waiting.');
  const decision={verdict,action:skip&&!check?'DECLINE':verdict,acceptanceRate,minimumAcceptanceRate,countsTowardAcceptanceRate:counted,protected:protect,floor:null,reason,requiresManualSafetyCheck:true,model:line!=null?'bar-1':'renewal-3',realRate:real==null?null:+real.toFixed(2),waitRate:line??null,alternativeRate,margin,context:c};
  return {rate,decision};
 }
@@ -70,7 +70,7 @@ export default async function handler(req,res){
   input=await loadInputs(driverId,Date.now(),gps);
   const recent=input.pings.at(-1);
   const origin=gps.lat!=null?gps:recent&&input.shifts.some(s=>!s.ended_at&&Date.parse(s.started_at)<=Date.parse(recent.captured_at))&&Date.now()-Date.parse(recent.captured_at)<90000?recent:null;
-  drop=await locate(destination,origin,input.offers,parsed.miles,2500,driverId);
+  drop=await locate(destination,origin,input.offers,parsed.miles,2500,driverId,parsed.isAddOn);
   context=opportunity(input,parsed,drop);
  }catch{context.dataUnavailable=true}
  const settings=input?.settings||{};

@@ -16,7 +16,7 @@ test('a poor offer is a skip, a long idle wait does not change that, and the rid
  const poor={payout:5,miles:3,etaMinutes:26},fine={payout:9,miles:2,etaMinutes:20};
  assert.equal(go(poor).verdict,'SKIP');assert.equal(go(poor,{idleMinutes:60}).verdict,'SKIP');
  assert.equal(go(fine).verdict,'TAKE');assert.equal(go(fine,{returnMinutes:12}).verdict,'SKIP');
- assert.equal(go({...poor,isAddOn:true}).verdict,'TAKE');assert.equal(go(poor,{remainingMinutes:30}).verdict,'TAKE');
+ assert.equal(go({...poor,isAddOn:true}).verdict,'SKIP');assert.equal(go({payout:8,miles:.3,etaMinutes:9,isAddOn:true}).verdict,'TAKE');assert.equal(simpleDecision({...poor,isAddOn:true},{}).decision.verdict,'TAKE');assert.equal(go(poor,{remainingMinutes:30}).verdict,'TAKE');
  assert.equal(simpleDecision(poor,{acceptanceRate:30,optimizerContext:c}).decision.verdict,'TAKE');
  assert.match(go(poor).reason,/Waiting is worth about \$24/);
 });
@@ -29,4 +29,10 @@ test('the ride back counts only the distance an order adds, and is estimated whe
  const far={lat:34+3/69,lng:-118},c=at(34,far);assert.ok(c.returnMinutes>=7&&c.returnMinutes<=9);assert.ok(!c.returnGuessed);
  assert.equal(at(34+4/69,far).returnMinutes,0);assert.equal(at(34,{lat:34.005,lng:-118}).returnMinutes,0);
  const g=at(34,null,6);assert.ok(g.returnGuessed&&g.returnMinutes>=4);assert.equal(at(34,null,1).returnMinutes,0);
+});
+test('an add-on toward an order already in hand is not charged the same ride back',()=>{
+ const now=Date.parse('2026-12-23T22:00:00Z'),iso=m=>new Date(now-m*6e4).toISOString(),far={lat:34+3/69,lng:-118};
+ const seen=Array.from({length:30},(_,i)=>({id:i+1,state:'passed',payout:8,miles:1.5,eta_minutes:18,captured_at:iso(590-i*19),lat:34,lng:-118,offer_kind:'single'}));
+ const go=held=>opportunity({now,offers:[...seen,...held],events:held.map(o=>({offer_id:o.id,event:'accepted',captured_at:o.captured_at})),pings:seen.map(o=>({captured_at:o.captured_at,lat:34,lng:-118,event:'x'})),shifts:[{started_at:iso(600),ended_at:null}],scans:[],logs:[],heatmaps:[],decisions:[],settings:{speed_mid_mph:20,active_speed_level:'mid'},uber:null,fix:{lat:34,lng:-118}},{payout:8,etaMinutes:9,miles:.3,isAddOn:true},far).returnMinutes;
+ assert.ok(go([])>=7);assert.equal(go([{id:99,state:'accepted',payout:9,miles:3,eta_minutes:25,captured_at:iso(3),lat:34,lng:-118,dropoff_lat:far.lat,dropoff_lng:far.lng,offer_kind:'single'}]),0);
 });

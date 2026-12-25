@@ -13,3 +13,8 @@ test('squares are loaded nearest first, once each, and a failed one is kept for 
  assert.ok((await buildNext({driver:'d',db,get:async()=>({ok:false})})).wait);
  assert.ok((await buildNext({driver:'d',db,get:async()=>{throw Error('down')}})).wait);assert.equal(saved.street_squares.length,2);
 });
+test('an add-on is found however few miles it adds',async t=>{
+ Object.assign(process.env,{SUPABASE_URL:'https://synthetic.invalid',SUPABASE_SECRET_KEY:'x'});const {locate}=await import('../lib-location.js');
+ t.mock.method(globalThis,'fetch',async u=>String(u).includes('street_corners')?Response.json([{lat:34.05,lng:-118.4}]):Response.json({elements:[]}));
+ const gps={lat:34,lng:-118.4},go=a=>locate('Oak St & Elm Ave, City',gps,[],.3,50,'d',a);assert.equal(await go(false),null);assert.equal((await go(true)).lat,34.05);
+});

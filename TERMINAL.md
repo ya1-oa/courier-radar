@@ -48,3 +48,13 @@ The cells are hexagons on Web Mercator (`lib-network.js`), not H3. "360 m" is a 
 ## Local check
 
 `npm run terminal:fixture` serves the terminal on synthetic rows with a visible label. Scenarios: `full`, `sparse`, `empty`, `down`. The fixture is excluded from deployment.
+
+## Console
+
+The first tab is a command line. `nexus/console.js` sends one line to `GET /api/network?resource=lab&q=` and draws what comes back. All the arithmetic is on the server:
+
+- `lib-labdata.js` joins Uber's own export with what Radar recorded after it, and values each order at the guarantee per active hour, plus mileage, plus the tip.
+- `lib-stats.js` holds the statistics. Ranges resample whole days. `scan` corrects for asking many questions at once.
+- `lib-lab.js` holds the commands. Type `help` for the list. Nothing in it writes.
+
+`plan` uses only recorded hours. `check` replays past days, each with only the days before it, and reports how far off the plan would have been.

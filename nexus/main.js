@@ -9,17 +9,18 @@ import {matrixView} from './matrix-view.js';
 import {ALGORITHMS,STATUS} from './registry.js';
 import {system,inspector,algorithmPane,maturityPane,forecastPane,decisionPane,telemetryPane} from './panels.js';
 import {neuralPane} from './neural.js';
+import {createConsole} from './console.js';
 import {marketCellFor} from '../lib-network.js';
 import {money,fix,int,age,clock,title,cellName,dayLabel,stamp} from './format.js';
 
 const PREFS='radar_nexus';
 const saved=(()=>{try{return JSON.parse(localStorage.getItem(PREFS))||{}}catch{return {}}})();
 const tall=innerHeight>=1200,phone=innerWidth<=900;
-const ui={layer:LAYERS.some(l=>l.id===saved.layer)?saved.layer:'arrivals',block:null,days:null,selected:null,algorithm:null,matrix:saved.matrix||'features',tab:saved.tab||(phone?'algorithms':'matrices'),target:saved.target||.3,task:'arrival',member:0,flows:false,moves:false,
- dock:phone||(saved.dock??tall),left:saved.left??true,right:saved.right??true,full:false,sizes:saved.sizes||{}};
+const ui={layer:LAYERS.some(l=>l.id===saved.layer)?saved.layer:'arrivals',block:null,days:null,selected:null,algorithm:null,matrix:saved.matrix||'features',tab:saved.v===2&&saved.tab||'console',target:saved.target||.3,task:'arrival',member:0,flows:false,moves:false,
+ dock:phone||saved.v!==2||(saved.dock??tall),left:saved.left??true,right:saved.right??true,full:false,sizes:saved.sizes||{}};
 const data={pulse:null,live:null,history:null,stats:null,neural:null};
 let map=null,cells=new Map(),allCells=new Map(),fitted=false,scaleNow=null;
-const save=()=>{try{localStorage.setItem(PREFS,JSON.stringify({layer:ui.layer,matrix:ui.matrix,tab:ui.tab,target:ui.target,dock:ui.dock,left:ui.left,right:ui.right,sizes:ui.sizes}))}catch{}};
+const save=()=>{try{localStorage.setItem(PREFS,JSON.stringify({v:2,layer:ui.layer,matrix:ui.matrix,tab:ui.tab,target:ui.target,dock:ui.dock,left:ui.left,right:ui.right,sizes:ui.sizes}))}catch{}};
 
 const client=createClient({onUnauthorised:()=>gate('That token was not accepted. Check it in the rider app and try again.'),onStatus:name=>{strip();if(ui.tab==='telemetry')later('pane');else if(client.state[name].error&&!data[name])later('pane','right')},
  onData(name,value){
@@ -122,8 +123,9 @@ function time(){
    onmousemove:e=>showTip(e.clientX,e.clientY-90,h('b',dayLabel(d.day)),h('div',fix(d.minutes,0)+' idle min, '+d.arrivals+' offers'),h('div',d.completed+' completed, '+money(d.paid))),onmouseleave:hideTip},h('i',{style:'height:'+(100*d.minutes/top)+'%'}))})),
   ui.days||ui.block?h('button',{type:'button',style:'align-self:center',onclick:()=>{ui.days=ui.block=null;later('cells','time','right')}},'Clear'):null,h('span.range',{title:'Click a bar for one workday. Shift-click extends the range.'},ui.days?filterText().split(', ').slice(1).join(', '):'Last 90 days'));
 }
-const TABS=[['matrices','Matrices'],['algorithms','Algorithms'],['maturity','Evidence and maturity'],['forecasts','Forecasts'],['decisions','Decisions'],['neural','Neural network'],['telemetry','Telemetry']];
+const TABS=[['console','Console'],['matrices','Matrices'],['algorithms','Algorithms'],['maturity','Evidence and maturity'],['forecasts','Forecasts'],['decisions','Decisions'],['neural','Neural network'],['telemetry','Telemetry']];
 let lab=null;
+const shell=createConsole({onUnauthorised:()=>gate('That token was not accepted. Check it in the rider app and try again.')});
 function matrixPane(){
  const ctx={...data,cells:allCells},def=MATRICES.find(m=>m.id===ui.matrix)||MATRICES[0],alg=ALGORITHMS.find(a=>a.id===ui.algorithm),m=data[def.needs]?def.build(ctx):null;
  if(!lab){const list=h('div'),meta=h('div.meta');lab={list,meta,view:matrixView(p=>{const x=lab.view.matrix,r=x.rowCells?.[p[0]],c=x.colCells?.[p[1]];ui.linked=[r,c].filter(Boolean);if(r)select2(r,ui.linked);readout()}),root:null};lab.root=h('div.split',list,lab.view.el,meta)}
@@ -146,14 +148,15 @@ function pane(){
  $('tabs').querySelectorAll('[role=tab]').forEach(b=>b.setAttribute('aria-selected',String(ui.dock&&b.dataset.tab===ui.tab)));
  if(!ui.dock||ui.full)return;
  const el=$('pane'),v=view(),same=el.dataset.tab===ui.tab,top=el.scrollTop,left=el.scrollLeft;
- const next={matrices:matrixPane,algorithms:()=>algorithmPane(v),maturity:()=>maturityPane(v),forecasts:()=>forecastPane(v),decisions:()=>decisionPane(v),neural:()=>neuralPane(v),telemetry:()=>telemetryPane(v)}[ui.tab]();
+ const next={console:()=>shell.open(),matrices:matrixPane,algorithms:()=>algorithmPane(v),maturity:()=>maturityPane(v),forecasts:()=>forecastPane(v),decisions:()=>decisionPane(v),neural:()=>neuralPane(v),telemetry:()=>telemetryPane(v)}[ui.tab]();
  if(el.firstChild!==next)fill(el,next);el.dataset.tab=ui.tab;if(same){el.scrollTop=top;el.scrollLeft=left}else el.scrollTop=0;
+ if(ui.tab==='console')shell.shown();
  if(ui.tab==='matrices'){lab.view.set(lab.view.matrix,lab.def.kind,true);lab.view.focus(ui.selected)}
 }
 function dock(open){if(open)leaveFull();ui.dock=open;layout();later('pane')}
 function layout(){
  const b=document.body,narrow=innerWidth<=900,max={left:Math.min(360,innerWidth*.28),right:Math.min(480,innerWidth*.34),dock:innerHeight*.72};
- b.classList.toggle('nodock',!ui.dock||ui.full);b.classList.toggle('noleft',(!ui.left||ui.full)&&!narrow);b.classList.toggle('noright',(!ui.right||ui.full)&&!narrow);
+ b.classList.toggle('nodock',!ui.dock||ui.full);b.classList.toggle('console',ui.tab==='console'&&ui.dock&&!ui.full);b.classList.toggle('noleft',(!ui.left||ui.full)&&!narrow);b.classList.toggle('noright',(!ui.right||ui.full)&&!narrow);
  for(const k of ['left','right','dock'])if(ui.sizes[k]&&!narrow)b.style.setProperty('--'+k,Math.round(Math.min(max[k],ui.sizes[k]))+'px');else b.style.removeProperty('--'+k);
  if(ui.dock&&!ui.sizes.dock&&!narrow&&!ui.full)b.style.setProperty('--dock',Math.round(Math.max(250,Math.min(420,innerHeight*(tall?.17:.36))))+'px');
  if(!ui.dock||ui.full)b.style.removeProperty('--dock');
@@ -177,7 +180,7 @@ function gate(message){document.body.classList.add('locked');$('auth').hidden=fa
 function open(){document.body.classList.remove('locked');$('auth').hidden=true;client.start();strip();later('left','right','pane','paint')}
 
 $('auth').onsubmit=e=>{e.preventDefault();const v=$('key').value.trim();$('key').value='';if(v){token.set(v);open()}};
-fill($('tabs'),TABS.map(([id,n])=>h('button',{type:'button',role:'tab','data-tab':id,onclick:()=>{const close=ui.dock&&!ui.full&&ui.tab===id&&innerWidth>900;ui.tab=id;save();dock(!close);save()}},n)),h('button.toggle',{type:'button',onclick:()=>{dock(ui.full||!ui.dock);save()}},'Open'));
+fill($('tabs'),TABS.map(([id,n])=>h('button',{type:'button',role:'tab','data-tab':id,onclick:()=>{const close=id!=='console'&&ui.dock&&!ui.full&&ui.tab===id&&innerWidth>900;ui.tab=id;save();dock(!close);save()}},n)),h('button.toggle',{type:'button',onclick:()=>{dock(ui.full||!ui.dock);save()}},'Open'));
 fill($('mapctl'),h('button',{type:'button',id:'foldL',onclick:()=>{ui.left=ui.full||!ui.left;leaveFull();layout();save()}},'Layers'),h('button',{type:'button',id:'foldR',onclick:()=>{ui.right=ui.full||!ui.right;leaveFull();layout();save()}},'Inspector'),h('button',{type:'button',onclick:()=>fit()},'Fit data'),h('button',{type:'button','aria-label':'Zoom out',onclick:()=>map?.zoom(-1)},'−'),h('button',{type:'button','aria-label':'Zoom in',onclick:()=>map?.zoom(1)},'+'));
 addEventListener('keydown',e=>{
  if(e.target.matches('input')||e.metaKey||e.ctrlKey||e.altKey||document.body.classList.contains('locked'))return;
